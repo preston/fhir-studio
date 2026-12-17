@@ -38,29 +38,29 @@
     "@fhir-studio/core": "file:../core",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
-    "axios": "^1.21.0",
+    "axios": "^1.22.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
-    "dotenv": "^18.0.9",
+    "dotenv": "^18.0.10",
     "express": "^5.3.0",
-    "openid-client": "^6.8.9",
+    "openid-client": "^6.9.1",
     "pg": "^8.23.1",
     "prisma": "^7.10.1",
     "uuid": "^14.0.3",
-    "ws": "^8.22.1",
+    "ws": "^8.23.3",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
     "@types/yauzl": "^3.4.0",
-    "fflate": "^0.8.3",
-    "prettier": "^3.9.10",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "fflate": "^0.8.4",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
   }
 }
