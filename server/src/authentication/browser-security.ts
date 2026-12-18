@@ -124,7 +124,7 @@ export function browserSecurity(config: OidcBffConfig) {
       return;
     }
     if (origin) {
-      res.setHeader('Access-Control-Expose-Headers', 'Location,Content-Location,ETag,Last-Modified,Preference-Applied,Retry-After');
+      res.setHeader('Access-Control-Expose-Headers', 'Location,Content-Location,ETag,Last-Modified,Preference-Applied,Retry-After,X-Progress');
     }
     if (origin && !studioOrigins.has(origin)) {
       res.locals.smartBrowserOrigin = true;

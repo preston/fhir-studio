@@ -9,7 +9,7 @@ import { HostingService } from '../../core/services/hosting.service.js';
   imports: [CommonModule, FormsModule],
   template: `
     <div class="d-flex gap-2 mb-3">
-      <button class="btn btn-primary" (click)="edit()">New schedule</button
+      <button class="btn btn-primary" (click)="edit()" [disabled]="busy() || types().length === 0">New schedule</button
       ><button class="btn btn-outline-secondary" (click)="load()">
         Refresh
       </button>
@@ -190,7 +190,7 @@ export class JobSchedulesComponent implements OnInit {
   form = {
     name: '',
     description: '',
-    jobType: 'TEST_JOB',
+    jobType: '',
     frequency: 'HOURLY',
     minuteOfHour: 0,
     hourOfDay: 0,
@@ -225,13 +225,13 @@ export class JobSchedulesComponent implements OnInit {
     this.form = {
       name: s?.name ?? '',
       description: s?.description ?? '',
-      jobType: s?.jobType ?? 'TEST_JOB',
+      jobType: s?.jobType ?? this.types()[0]?.jobType ?? '',
       frequency: s?.frequency ?? 'HOURLY',
       minuteOfHour: s?.minuteOfHour ?? 0,
       hourOfDay: s?.hourOfDay ?? 0,
       enabled: s?.enabled ?? false,
     };
-    this.payload = JSON.stringify(s?.input ?? {}, null, 2);
+    this.payload = JSON.stringify(s?.input ?? this.types()[0]?.defaults ?? {}, null, 2);
     this.editing.set(true);
   }
   chooseType(): void {

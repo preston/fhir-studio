@@ -3,9 +3,6 @@
   "version": "0.0.0",
   "type": "module",
   "description": "FHIR Studio Express Backend & SMART on FHIR Gateway",
-  "bin": {
-    "fhir-studio": "./build/bin/fhir-studio.js"
-  },
   "engines": {
     "node": ">=26"
   },
@@ -13,7 +10,7 @@
     "start": "npm run build && node build/server.js",
     "build": "prisma generate && tsc",
     "typecheck": "tsc --noEmit",
-    "test:hosting": "node --import tsx --test test/hosting.test.ts test/hosting-administration.test.ts",
+    "test:hosting": "node --import tsx --test test/hosting.test.ts test/hosting-administration.test.ts test/github-setup.test.ts",
     "test:hosting:integration": "node --import tsx --test test/hosting.integration.test.ts test/hosting-administration.integration.test.ts",
     "host": "node --env-file-if-exists=.env build/hosted/host.js",
     "dev": "tsx watch src/server.ts",
@@ -28,11 +25,8 @@
     "test:catalog": "node --import tsx --test test/integration-artifacts.test.ts",
     "test:catalog:integration": "node --import tsx --test test/integration-security.integration.test.ts test/integration-editable.integration.test.ts test/integration-provider.integration.test.ts",
     "test:integration": "node --import tsx --test test/integration-security.integration.test.ts test/integration-editable.integration.test.ts test/integration-provider.integration.test.ts",
-    "test:security": "node --import tsx --test test/gateway-cds-security.test.ts test/fhir-json.test.ts test/hosting-webhook-security.test.ts test/bulk-subscription-security.test.ts test/public-request.test.ts test/sandbox-access.test.ts",
+    "test:security": "node --import tsx --test test/gateway-cds-security.test.ts test/fhir-json.test.ts test/hosting-webhook-security.test.ts test/bulk-subscription-security.test.ts test/public-request.test.ts test/sandbox-access.test.ts test/jobs-idor.test.ts test/hapi-batch.test.ts",
     "test:security:integration": "node --import tsx --test test/hapi-partitions.integration.test.ts test/authorization-mappings.integration.test.ts"
-  },
-  "prisma": {
-    "seed": "tsx src/db/seed.ts"
   },
   "dependencies": {
     "@fhir-studio/core": "file:../core",
@@ -43,11 +37,11 @@
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "fflate": "^0.8.4",
     "openid-client": "^6.9.1",
     "pg": "^8.23.1",
     "prisma": "^7.10.1",
     "uuid": "^14.0.3",
-    "ws": "^8.23.3",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
@@ -56,9 +50,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
-    "@types/ws": "^8.18.2",
     "@types/yauzl": "^3.4.0",
-    "fflate": "^0.8.4",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"

@@ -58,7 +58,7 @@ export class ScenariosManagerComponent implements OnInit {
         scenario.description,
         scenario.application?.clientName || 'Default Application',
         scenario.userPersona?.personaName || 'Default Practitioner',
-        scenario.patientName || scenario.patientFhirId || 'Sherlock Holmes',
+        scenario.patientName || scenario.patientFhirId || 'No patient',
         scenario.patientFhirId,
       ].some((value) => value?.toLowerCase().includes(query));
     }).sort((a, b) => {
@@ -78,6 +78,7 @@ export class ScenariosManagerComponent implements OnInit {
   public readonly saving = signal<boolean>(false);
   public readonly launchingScenarioId = signal<string | null>(null);
   public scenarioForm = this.emptyScenarioForm();
+  private loadId = 0;
 
   constructor() {
     effect(() => {
@@ -87,6 +88,13 @@ export class ScenariosManagerComponent implements OnInit {
         this.resetFilters();
         if (active) {
           this.loadData(active.sandboxId);
+        } else {
+          this.loadId += 1;
+          this.scenarios.set([]);
+          this.applications.set([]);
+          this.personas.set([]);
+          this.loading.set(false);
+          this.errorMessage.set(null);
         }
       });
     });
@@ -114,15 +122,19 @@ export class ScenariosManagerComponent implements OnInit {
     const targetId = sandboxId || this.sandboxService.activeSandbox()?.sandboxId;
     if (!targetId) return;
 
+    const loadId = ++this.loadId;
     this.loading.set(true);
 
     this.scenariosService.getScenarios(targetId).subscribe({
       next: (res) => {
+        if (loadId !== this.loadId) return;
         this.scenarios.set(res?.scenarios || []);
         this.errorMessage.set(null);
         this.loading.set(false);
       },
       error: (err) => {
+        if (loadId !== this.loadId) return;
+        this.scenarios.set([]);
         this.errorMessage.set(err?.error?.error || 'Failed to load launch scenarios.');
         this.loading.set(false);
       },
@@ -130,13 +142,23 @@ export class ScenariosManagerComponent implements OnInit {
 
     this.applicationsService.getSandboxApplications(targetId).subscribe({
       next: (res) => {
+        if (loadId !== this.loadId) return;
         this.applications.set(res?.applications || []);
+      },
+      error: () => {
+        if (loadId !== this.loadId) return;
+        this.applications.set([]);
       },
     });
 
     this.personasService.getPersonas(targetId).subscribe({
       next: (res) => {
+        if (loadId !== this.loadId) return;
         this.personas.set(res?.personas || []);
+      },
+      error: () => {
+        if (loadId !== this.loadId) return;
+        this.personas.set([]);
       },
     });
   }
@@ -147,9 +169,9 @@ export class ScenariosManagerComponent implements OnInit {
       description: '',
       applicationId: this.applications()[0]?.id || '',
       userPersonaId: this.personas()[0]?.id || '',
-      patientFhirId: 'SMART-1088792',
-      patientName: 'Sherlock Holmes',
-      encounterFhirId: 'encounter-101',
+      patientFhirId: '',
+      patientName: '',
+      encounterFhirId: '',
       intent: '',
     };
   }
@@ -279,6 +301,7 @@ export class ScenariosManagerComponent implements OnInit {
           patientName: scenario.patientName,
           encounterFhirId: scenario.encounterFhirId,
           locationFhirId: scenario.locationFhirId,
+          needPatientBanner: scenario.needPatientBanner !== false,
           fhirContext: [
             { type: 'Patient', id: scenario.patientFhirId },
             { type: 'Encounter', id: scenario.encounterFhirId },

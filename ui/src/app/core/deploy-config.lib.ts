@@ -8,8 +8,7 @@ export const DeployConfigKeys = {
 type DeployConfigKey = (typeof DeployConfigKeys)[keyof typeof DeployConfigKeys];
 
 const DeployConfigDefaults: Partial<Record<DeployConfigKey, string>> = {
-  // Local split UI/API: UI on :4200, API on :3000.
-  [DeployConfigKeys.PUBLIC_API_BASE_URL]: 'http://localhost:3000',
+  [DeployConfigKeys.PUBLIC_API_BASE_URL]: typeof window !== 'undefined' ? window.location.origin : '',
 };
 
 export function readDeployConfig(key: DeployConfigKey | string, fallback?: string): string {

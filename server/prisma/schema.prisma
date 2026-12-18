@@ -188,7 +188,6 @@ model Sandbox {
   launchScenarios LaunchScenario[]
   personas        UserPersona[]
   cdsEndpoints    CdsServiceEndpoint[]
-  bulkExports     BulkExportJob[]
   jobs            Job[]
   applications    Application[]
   hostedApplications HostedSandbox[]
@@ -474,6 +473,7 @@ model SmartAuthSession {
   fhirVersion           String    @default("R4") @map("fhir_version")
   fhirUser              String?   @map("fhir_user")
   fhirContext           Json?     @map("fhir_context")
+  needPatientBanner     Boolean   @default(true) @map("need_patient_banner")
   accessToken           String?   @unique @map("access_token")
   refreshToken          String?   @unique @map("refresh_token")
   tokenType             String    @default("Bearer") @map("token_type")
@@ -498,26 +498,6 @@ model SmartClientAssertion {
   expiresAt DateTime @map("expires_at")
   @@index([expiresAt])
   @@map("smart_client_assertions")
-}
-
-model BulkExportJob {
-  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sandboxId       String   @map("sandbox_id") @db.Uuid
-  exportType      String   @default("system") @map("export_type")
-  status          String   @default("queued")
-  requestUrl      String   @map("request_url")
-  outputFiles     Json     @default("[]") @map("output_files")
-  error           String?
-  transactionTime DateTime @default(now()) @map("transaction_time")
-  expiresAt       DateTime @map("expires_at")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
-
-  sandbox Sandbox @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
-
-  @@index([sandboxId])
-  @@index([status])
-  @@map("bulk_export_jobs")
 }
 
 model Job {

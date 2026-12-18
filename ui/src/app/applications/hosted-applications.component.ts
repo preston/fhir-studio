@@ -55,6 +55,8 @@ export class HostedApplicationsComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly wizardReady = signal(false);
   private initialized = false;
+  private patientSearchId = 0;
+  private encounterSearchId = 0;
 
   readonly apps = signal<HostedApplication[]>([]);
   readonly app = signal<HostedApplication | null>(null);
@@ -202,18 +204,35 @@ export class HostedApplicationsComponent implements OnInit {
       if (installed) {
         this.form.installationId = installed;
         this.creating.set(true);
-      } else if (
-        !this.form.installationId &&
-        this.connection()?.installations?.length === 1
-      ) {
-        this.form.installationId = String(
-          this.connection()!.installations![0].id,
-        );
       }
       if (this.route.snapshot.queryParamMap.get("githubSetup") === "pending") {
         this.notice.set(
           "Repository access is awaiting organization approval. Complete approval on GitHub, then refresh this page.",
         );
+      }
+      // An outage or reconnect response has no installation list. Keep the
+      // draft until a connected response shows that the selection is absent.
+      if (this.connection()?.status === "CONNECTED") {
+        const knownInstallations = new Set(
+          (this.connection()?.installations || []).map((item) =>
+            String(item.id),
+          ),
+        );
+        if (
+          this.form.installationId &&
+          !knownInstallations.has(String(this.form.installationId))
+        ) {
+          this.form.installationId = "";
+          this.form.repositoryId = "";
+          this.rememberWizard();
+        }
+      }
+      const activeInstallations = (this.connection()?.installations || []).filter(
+        (item) => !item.suspended_at,
+      );
+      if (!this.form.installationId && activeInstallations.length === 1) {
+        this.form.installationId = String(activeInstallations[0].id);
+        this.rememberWizard();
       }
       const launchRequested =
         this.route.snapshot.queryParamMap.get("tab") === "Launch";
@@ -235,7 +254,10 @@ export class HostedApplicationsComponent implements OnInit {
       }
     });
     this.loaded.set(true);
-    if (this.form.installationId && this.githubReady())
+    const selectedInstallation = (this.connection()?.installations || []).find(
+      (item) => String(item.id) === String(this.form.installationId),
+    );
+    if (this.form.installationId && this.githubReady() && !selectedInstallation?.suspended_at)
       await this.repositories();
     const launchRequested =
       this.route.snapshot.queryParamMap.get("tab") === "Launch";
@@ -494,19 +516,30 @@ export class HostedApplicationsComponent implements OnInit {
   }
 
   async searchPatients(): Promise<void> {
+    const searchId = ++this.patientSearchId;
     const sandbox = this.sandbox
       .sandboxes()
       .find((item) => item.sandboxId === this.test.sandbox);
-    if (!sandbox) return;
-    const result = await this.api.get<{
-      entry?: Array<{ resource: LaunchResource }>;
-    }>(
-      `/api/sandboxes/${sandbox.sandboxId}/fhir/${sandbox.fhirVersion.toLowerCase()}/Patient?_count=50${this.patientSearch ? "&name=" + encodeURIComponent(this.patientSearch) : ""}`,
-    );
-    this.patients.set((result.entry || []).map((item) => item.resource));
+    if (!sandbox) {
+      this.patients.set([]);
+      return;
+    }
+    try {
+      const result = await this.api.get<{
+        entry?: Array<{ resource: LaunchResource }>;
+      }>(
+        `/api/sandboxes/${sandbox.sandboxId}/fhir/${sandbox.fhirVersion.toLowerCase()}/Patient?_count=50${this.patientSearch ? "&name=" + encodeURIComponent(this.patientSearch) : ""}`,
+      );
+      if (searchId !== this.patientSearchId) return;
+      this.patients.set((result.entry ?? []).map((item) => item.resource));
+    } catch {
+      if (searchId !== this.patientSearchId) return;
+      this.patients.set([]);
+    }
   }
 
   async patientChanged(): Promise<void> {
+    const searchId = ++this.encounterSearchId;
     await this.action(async () => {
       this.test.encounter = "";
       this.encounters.set([]);
@@ -514,12 +547,18 @@ export class HostedApplicationsComponent implements OnInit {
         .sandboxes()
         .find((item) => item.sandboxId === this.test.sandbox);
       if (!sandbox || !this.test.patient) return;
-      const result = await this.api.get<{
-        entry?: Array<{ resource: LaunchResource }>;
-      }>(
-        `/api/sandboxes/${sandbox.sandboxId}/fhir/${sandbox.fhirVersion.toLowerCase()}/Encounter?_count=50&patient=${encodeURIComponent(this.test.patient)}`,
-      );
-      this.encounters.set((result.entry || []).map((item) => item.resource));
+      try {
+        const result = await this.api.get<{
+          entry?: Array<{ resource: LaunchResource }>;
+        }>(
+          `/api/sandboxes/${sandbox.sandboxId}/fhir/${sandbox.fhirVersion.toLowerCase()}/Encounter?_count=50&patient=${encodeURIComponent(this.test.patient)}`,
+        );
+        if (searchId !== this.encounterSearchId) return;
+        this.encounters.set((result.entry ?? []).map((item) => item.resource));
+      } catch {
+        if (searchId !== this.encounterSearchId) return;
+        this.encounters.set([]);
+      }
     });
   }
 

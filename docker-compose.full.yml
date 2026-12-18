@@ -2,8 +2,8 @@
 #
 # Prerequisites:
 #   cp server/.env.example server/.env
-#   docker build -f server/Dockerfile -t fhir-studio-server:latest .
-#   docker build -f ui/Dockerfile -t fhir-studio-ui:latest .
+#   docker build -f server/Dockerfile -t p3000/fhir-studio-server:latest .
+#   docker build -f ui/Dockerfile -t p3000/fhir-studio-ui:latest .
 #
 # Usage:
 #   docker compose -f docker-compose.full.yml up -d
@@ -18,7 +18,7 @@
 # directory; see doc/application-hosting.md):
 #   docker compose -f docker-compose.full.yml --profile hosting up -d
 
-# Same project name as docker-compose.development.yml so named volumes are shared.
+# Own project name. This stack does not share named volumes with docker-compose.development.yml.
 name: fhir-studio-full
 
 include:

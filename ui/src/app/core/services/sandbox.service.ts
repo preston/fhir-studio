@@ -3,7 +3,17 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
-import type { SandboxCollaboratorRole } from '@fhir-studio/core';
+import type { JobStatus, SandboxCollaboratorRole } from '@fhir-studio/core';
+
+export interface SandboxSeedJob {
+  id: string;
+  status: JobStatus;
+  progress: number;
+  stage: string | null;
+  error: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
 
 export interface SandboxCollaborator {
   id: string;
@@ -44,6 +54,7 @@ export interface Sandbox {
   lastAccessedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+  seedJob?: SandboxSeedJob | null;
 }
 
 @Injectable({
@@ -70,6 +81,8 @@ export class SandboxService {
           this.loadingState.set(false);
         },
         error: () => {
+          this.sandboxesState.set([]);
+          this.activeSandboxState.set(null);
           this.loadingState.set(false);
         },
       }),
@@ -94,8 +107,8 @@ export class SandboxService {
     allowOpenAccess?: boolean;
     visibility?: 'PUBLIC' | 'PRIVATE';
     seedData?: boolean;
-  }): Observable<{ sandbox: Sandbox }> {
-    return this.http.post<{ sandbox: Sandbox }>('/api/sandboxes', data);
+  }): Observable<{ sandbox: Sandbox; seedJob: SandboxSeedJob | null }> {
+    return this.http.post<{ sandbox: Sandbox; seedJob: SandboxSeedJob | null }>('/api/sandboxes', data);
   }
 
   public updateSandbox(
@@ -133,6 +146,33 @@ export class SandboxService {
     return this.http.delete<{ message: string }>(
       `/api/sandboxes/${sandboxId}/collaborators/${userId}`,
     );
+  }
+
+  public getSeedJob(sandboxId: string): Observable<{ seedJob: SandboxSeedJob | null }> {
+    return this.http.get<{ seedJob: SandboxSeedJob | null }>(`/api/sandboxes/${sandboxId}/seed-job`);
+  }
+
+  public seedSandbox(sandboxId: string): Observable<{ seedJob: SandboxSeedJob }> {
+    return this.http.post<{ seedJob: SandboxSeedJob }>(`/api/sandboxes/${sandboxId}/seed`, {});
+  }
+
+  public updateSandboxSeedJob(sandboxId: string, seedJob: SandboxSeedJob | null): void {
+    let updatedSandbox: Sandbox | null = null;
+    this.sandboxesState.update((sandboxes) =>
+      sandboxes.map((sandbox) => {
+        if (sandbox.sandboxId !== sandboxId) return sandbox;
+        if (JSON.stringify(sandbox.seedJob ?? null) === JSON.stringify(seedJob ?? null)) {
+          updatedSandbox = sandbox;
+          return sandbox;
+        }
+        updatedSandbox = { ...sandbox, seedJob };
+        return updatedSandbox;
+      }),
+    );
+    const active = this.activeSandboxState();
+    if (active?.sandboxId === sandboxId) {
+      this.activeSandboxState.set(updatedSandbox ?? { ...active, seedJob });
+    }
   }
 
   public recordAccess(sandboxId: string): Observable<{ message: string }> {

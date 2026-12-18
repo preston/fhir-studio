@@ -55,7 +55,7 @@
 
             <div class="mb-3">
               <label class="form-label fw-semibold">Or Custom FHIR Base URL (Optional)</label>
-              <input type="text" class="form-control" [ngModel]="customIssUrl()" (ngModelChange)="customIssUrl.set($event)" placeholder="http://localhost:3000/api/sandboxes/my-sandbox/fhir/r4">
+              <input type="text" class="form-control" [ngModel]="customIssUrl()" (ngModelChange)="customIssUrl.set($event)" placeholder="https://fhir.example.org/api/sandboxes/my-sandbox/fhir/r4">
             </div>
 
             <div class="mb-4">
@@ -222,7 +222,7 @@
                       </td>
                       <td>
                         <span class="badge bg-success-subtle text-success">
-                          {{ c.clinicalStatus?.coding?.[0]?.code || 'active' }}
+                          {{ c.clinicalStatus?.coding?.[0]?.code || '—' }}
                         </span>
                       </td>
                       <td class="text-muted small">
@@ -324,11 +324,11 @@
                       </td>
                       <td>
                         <span class="badge bg-info-subtle text-info">
-                          {{ med.status || 'active' }}
+                          {{ med.status || '—' }}
                         </span>
                       </td>
                       <td class="small text-muted">
-                        {{ med.dosageInstruction?.[0]?.text || 'As directed by physician' }}
+                        {{ med.dosageInstruction?.[0]?.text || '—' }}
                       </td>
                       <td class="text-muted small">
                         {{ med.authoredOn || 'N/A' }}
@@ -372,7 +372,7 @@
                       </td>
                       <td>
                         <span class="badge bg-secondary">
-                          {{ enc.status || 'finished' }}
+                          {{ enc.status || '—' }}
                         </span>
                       </td>
                       <td class="text-muted small">

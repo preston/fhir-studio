@@ -30,6 +30,7 @@ export class ApplicationsManagerComponent implements OnInit {
   public readonly editingApplicationId = signal<string | null>(null);
   public readonly saving = signal<boolean>(false);
   public applicationForm = this.emptyApplicationForm();
+  private loadId = 0;
 
   constructor() {
     effect(() => {
@@ -38,6 +39,11 @@ export class ApplicationsManagerComponent implements OnInit {
         this.closeApplicationModal();
         if (active) {
           this.loadApplications(active.sandboxId);
+        } else {
+          this.loadId += 1;
+          this.applications.set([]);
+          this.loading.set(false);
+          this.errorMessage.set(null);
         }
       });
     });
@@ -53,14 +59,18 @@ export class ApplicationsManagerComponent implements OnInit {
     const targetId = sandboxId || this.sandboxService.activeSandbox()?.sandboxId;
     if (!targetId) return;
 
+    const loadId = ++this.loadId;
     this.loading.set(true);
     this.applicationsService.getSandboxApplications(targetId).subscribe({
       next: (res) => {
+        if (loadId !== this.loadId) return;
         this.applications.set(res?.applications || []);
         this.errorMessage.set(null);
         this.loading.set(false);
       },
       error: (err) => {
+        if (loadId !== this.loadId) return;
+        this.applications.set([]);
         this.errorMessage.set(err?.error?.error || 'Failed to load applications.');
         this.loading.set(false);
       },
@@ -70,7 +80,6 @@ export class ApplicationsManagerComponent implements OnInit {
   public builtInApplicationPath(application: SmartApplication): string | null {
     switch (application.clientId) {
       case 'example-application':
-      case 'example-app':
         return '/example-application';
       case 'cql-with-fhir-example':
         return '/example-cql-with-fhir';
@@ -94,7 +103,7 @@ export class ApplicationsManagerComponent implements OnInit {
       clientName: '',
       launchUri: '',
       redirectUrisText: '',
-      scope: 'launch/patient patient/*.read openid profile',
+      scope: 'launch/patient patient/*.rs openid profile',
       briefDescription: '',
       author: '',
       clientUri: '',

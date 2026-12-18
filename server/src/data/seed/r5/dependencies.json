@@ -7,11 +7,6 @@
       "resource": {
         "resourceType": "Location",
         "id": "044ef112-a176-3686-8385-f2af139c51bd",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-location"
-          ]
-        },
         "identifier": [
           {
             "system": "https://github.com/synthetichealth/synthea",
@@ -20,12 +15,6 @@
         ],
         "status": "active",
         "name": "DAVIS SQUARE FAMILY PRACTICE",
-        "telecom": [
-          {
-            "system": "phone",
-            "value": "6176669577"
-          }
-        ],
         "address": {
           "line": [
             "260 ELM ST"
@@ -45,7 +34,17 @@
             "value": "3d5fbf38-c781-3e04-8c7e-5a402611b7d4"
           },
           "display": "DAVIS SQUARE FAMILY PRACTICE"
-        }
+        },
+        "contact": [
+          {
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "6176669577"
+              }
+            ]
+          }
+        ]
       },
       "request": {
         "method": "PUT",
@@ -57,11 +56,6 @@
       "resource": {
         "resourceType": "Location",
         "id": "41bc4a9c-a760-3e5c-907c-5048812794b7",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-location"
-          ]
-        },
         "identifier": [
           {
             "system": "https://github.com/synthetichealth/synthea",
@@ -70,12 +64,6 @@
         ],
         "status": "active",
         "name": "ASSABET FAMILY PODIATRY, INC",
-        "telecom": [
-          {
-            "system": "phone",
-            "value": "5084813659"
-          }
-        ],
         "address": {
           "line": [
             "340 MAPLE ST"
@@ -95,7 +83,17 @@
             "value": "907b1d2f-2bf8-31b5-abc2-14d6b75faa96"
           },
           "display": "ASSABET FAMILY PODIATRY, INC"
-        }
+        },
+        "contact": [
+          {
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "5084813659"
+              }
+            ]
+          }
+        ]
       },
       "request": {
         "method": "PUT",
@@ -107,11 +105,6 @@
       "resource": {
         "resourceType": "Location",
         "id": "6ca2b299-d1a7-300b-9b7b-969385ac5418",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-location"
-          ]
-        },
         "identifier": [
           {
             "system": "https://github.com/synthetichealth/synthea",
@@ -120,12 +113,6 @@
         ],
         "status": "active",
         "name": "TRANQUILITY HEALTH AND WELLNESS PROFESSIONALS LLC",
-        "telecom": [
-          {
-            "system": "phone",
-            "value": "5085633003"
-          }
-        ],
         "address": {
           "line": [
             "105 CHESTNUT ST STE 35"
@@ -145,7 +132,17 @@
             "value": "0caa0116-ef9a-3d4c-bcff-9c405a9d2bda"
           },
           "display": "TRANQUILITY HEALTH AND WELLNESS PROFESSIONALS LLC"
-        }
+        },
+        "contact": [
+          {
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "5085633003"
+              }
+            ]
+          }
+        ]
       },
       "request": {
         "method": "PUT",
@@ -157,11 +154,6 @@
       "resource": {
         "resourceType": "Location",
         "id": "79cf375e-de7e-3476-ad77-9dc5cb556044",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-location"
-          ]
-        },
         "identifier": [
           {
             "system": "https://github.com/synthetichealth/synthea",
@@ -170,12 +162,6 @@
         ],
         "status": "active",
         "name": "LYNN COMMUNITY HEALTH",
-        "telecom": [
-          {
-            "system": "phone",
-            "value": "7815962502"
-          }
-        ],
         "address": {
           "line": [
             "269 UNION STREET"
@@ -195,7 +181,17 @@
             "value": "dd3307db-114c-3f11-be44-a9eef6bb3fc5"
           },
           "display": "LYNN COMMUNITY HEALTH"
-        }
+        },
+        "contact": [
+          {
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "7815962502"
+              }
+            ]
+          }
+        ]
       },
       "request": {
         "method": "PUT",
@@ -207,11 +203,6 @@
       "resource": {
         "resourceType": "Location",
         "id": "83a16025-8bd6-3a60-8bd2-5cd9ac3fe799",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-location"
-          ]
-        },
         "identifier": [
           {
             "system": "https://github.com/synthetichealth/synthea",
@@ -220,12 +211,6 @@
         ],
         "status": "active",
         "name": "4499 ACUSHNET AVENUE OPERATING COMPANY, LLC",
-        "telecom": [
-          {
-            "system": "phone",
-            "value": "5089956900"
-          }
-        ],
         "address": {
           "line": [
             "4499 ACUSHNET AVE"
@@ -245,7 +230,17 @@
             "value": "dd280187-8662-3732-af81-595d10572911"
           },
           "display": "4499 ACUSHNET AVENUE OPERATING COMPANY, LLC"
-        }
+        },
+        "contact": [
+          {
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "5089956900"
+              }
+            ]
+          }
+        ]
       },
       "request": {
         "method": "PUT",
@@ -257,11 +252,6 @@
       "resource": {
         "resourceType": "Location",
         "id": "a98309fe-6acd-30f8-81e8-a4a947138296",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-location"
-          ]
-        },
         "identifier": [
           {
             "system": "https://github.com/synthetichealth/synthea",
@@ -270,12 +260,6 @@
         ],
         "status": "active",
         "name": "CAMBRIDGE PUBLIC HEALTH COMMISSION",
-        "telecom": [
-          {
-            "system": "phone",
-            "value": "6176651000"
-          }
-        ],
         "address": {
           "line": [
             "1493 CAMBRIDGE ST"
@@ -295,7 +279,17 @@
             "value": "18061fd5-fda8-3e2d-87f0-0f3c87211bcc"
           },
           "display": "CAMBRIDGE PUBLIC HEALTH COMMISSION"
-        }
+        },
+        "contact": [
+          {
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "6176651000"
+              }
+            ]
+          }
+        ]
       },
       "request": {
         "method": "PUT",
@@ -307,11 +301,6 @@
       "resource": {
         "resourceType": "Location",
         "id": "b9e47363-c87c-32cc-8455-4696d47c8e01",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-location"
-          ]
-        },
         "identifier": [
           {
             "system": "https://github.com/synthetichealth/synthea",
@@ -320,12 +309,6 @@
         ],
         "status": "active",
         "name": "MEDFORD REHABILITATION AND NURSING CENTER",
-        "telecom": [
-          {
-            "system": "phone",
-            "value": "7813964400"
-          }
-        ],
         "address": {
           "line": [
             "300 WINTHROP STREET"
@@ -345,7 +328,17 @@
             "value": "94ac48ba-e215-3ab9-ba88-a0b926d29cef"
           },
           "display": "MEDFORD REHABILITATION AND NURSING CENTER"
-        }
+        },
+        "contact": [
+          {
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "7813964400"
+              }
+            ]
+          }
+        ]
       },
       "request": {
         "method": "PUT",
@@ -357,11 +350,6 @@
       "resource": {
         "resourceType": "Location",
         "id": "babb5508-b5dd-3973-8aca-e80876d2ab06",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-location"
-          ]
-        },
         "identifier": [
           {
             "system": "https://github.com/synthetichealth/synthea",
@@ -370,12 +358,6 @@
         ],
         "status": "active",
         "name": "SOUTH SHORE PRIMARY AND URGENT CARE LLC",
-        "telecom": [
-          {
-            "system": "phone",
-            "value": "7815610460"
-          }
-        ],
         "address": {
           "line": [
             "20 EAST ST"
@@ -395,7 +377,17 @@
             "value": "0592d4e5-a0fb-3143-83cd-8e5a6b066a96"
           },
           "display": "SOUTH SHORE PRIMARY AND URGENT CARE LLC"
-        }
+        },
+        "contact": [
+          {
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "7815610460"
+              }
+            ]
+          }
+        ]
       },
       "request": {
         "method": "PUT",
@@ -407,11 +399,6 @@
       "resource": {
         "resourceType": "Location",
         "id": "e26d82f8-b2b4-3002-8237-536a91460a81",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-location"
-          ]
-        },
         "identifier": [
           {
             "system": "https://github.com/synthetichealth/synthea",
@@ -420,12 +407,6 @@
         ],
         "status": "active",
         "name": "LIFE CARE CENTER OF THE NORTH SHORE",
-        "telecom": [
-          {
-            "system": "phone",
-            "value": "7815929667"
-          }
-        ],
         "address": {
           "line": [
             "111 BIRCH STREET"
@@ -445,7 +426,17 @@
             "value": "0a8a4b11-d0b8-3cd2-92cd-983de5189cfa"
           },
           "display": "LIFE CARE CENTER OF THE NORTH SHORE"
-        }
+        },
+        "contact": [
+          {
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "7815929667"
+              }
+            ]
+          }
+        ]
       },
       "request": {
         "method": "PUT",
@@ -457,11 +448,6 @@
       "resource": {
         "resourceType": "Location",
         "id": "ec828444-a329-332a-af8e-df648ced7a7a",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-location"
-          ]
-        },
         "identifier": [
           {
             "system": "https://github.com/synthetichealth/synthea",
@@ -470,12 +456,6 @@
         ],
         "status": "active",
         "name": "WHITTIER REHABILTATION HOSPITAL",
-        "telecom": [
-          {
-            "system": "phone",
-            "value": "5088712063"
-          }
-        ],
         "address": {
           "line": [
             "150 FLANDERS ROAD"
@@ -495,7 +475,17 @@
             "value": "89171335-b9c0-3326-98d6-a837d432b9fd"
           },
           "display": "WHITTIER REHABILTATION HOSPITAL"
-        }
+        },
+        "contact": [
+          {
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "5088712063"
+              }
+            ]
+          }
+        ]
       },
       "request": {
         "method": "PUT",
@@ -507,11 +497,6 @@
       "resource": {
         "resourceType": "Location",
         "id": "fde1651a-f8c8-3368-9965-bdafb0249d73",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-location"
-          ]
-        },
         "identifier": [
           {
             "system": "https://github.com/synthetichealth/synthea",
@@ -520,12 +505,6 @@
         ],
         "status": "active",
         "name": "MARLBOROUGH HOSPITAL CORP",
-        "telecom": [
-          {
-            "system": "phone",
-            "value": "5084815000"
-          }
-        ],
         "address": {
           "line": [
             "157 UNION ST"
@@ -545,7 +524,17 @@
             "value": "352f2e3b-0708-3eb4-9f7e-e73a685bf379"
           },
           "display": "MARLBOROUGH HOSPITAL CORP"
-        }
+        },
+        "contact": [
+          {
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "5084815000"
+              }
+            ]
+          }
+        ]
       },
       "request": {
         "method": "PUT",
@@ -557,11 +546,6 @@
       "resource": {
         "resourceType": "Organization",
         "id": "0592d4e5-a0fb-3143-83cd-8e5a6b066a96",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -600,21 +584,23 @@
           }
         ],
         "name": "SOUTH SHORE PRIMARY AND URGENT CARE LLC",
-        "telecom": [
+        "contact": [
           {
-            "system": "phone",
-            "value": "7815610460"
-          }
-        ],
-        "address": [
-          {
-            "line": [
-              "20 EAST ST"
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "7815610460"
+              }
             ],
-            "city": "HANOVER",
-            "state": "MA",
-            "postalCode": "023391638",
-            "country": "US"
+            "address": {
+              "line": [
+                "20 EAST ST"
+              ],
+              "city": "HANOVER",
+              "state": "MA",
+              "postalCode": "023391638",
+              "country": "US"
+            }
           }
         ]
       },
@@ -628,11 +614,6 @@
       "resource": {
         "resourceType": "Organization",
         "id": "0a8a4b11-d0b8-3cd2-92cd-983de5189cfa",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -675,21 +656,23 @@
           }
         ],
         "name": "LIFE CARE CENTER OF THE NORTH SHORE",
-        "telecom": [
+        "contact": [
           {
-            "system": "phone",
-            "value": "7815929667"
-          }
-        ],
-        "address": [
-          {
-            "line": [
-              "111 BIRCH STREET"
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "7815929667"
+              }
             ],
-            "city": "LYNN",
-            "state": "MA",
-            "postalCode": "019021574",
-            "country": "US"
+            "address": {
+              "line": [
+                "111 BIRCH STREET"
+              ],
+              "city": "LYNN",
+              "state": "MA",
+              "postalCode": "019021574",
+              "country": "US"
+            }
           }
         ]
       },
@@ -703,11 +686,6 @@
       "resource": {
         "resourceType": "Organization",
         "id": "0caa0116-ef9a-3d4c-bcff-9c405a9d2bda",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -746,21 +724,23 @@
           }
         ],
         "name": "TRANQUILITY HEALTH AND WELLNESS PROFESSIONALS LLC",
-        "telecom": [
+        "contact": [
           {
-            "system": "phone",
-            "value": "5085633003"
-          }
-        ],
-        "address": [
-          {
-            "line": [
-              "105 CHESTNUT ST STE 35"
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "5085633003"
+              }
             ],
-            "city": "PLYMOUTH",
-            "state": "MA",
-            "postalCode": "023604054",
-            "country": "US"
+            "address": {
+              "line": [
+                "105 CHESTNUT ST STE 35"
+              ],
+              "city": "PLYMOUTH",
+              "state": "MA",
+              "postalCode": "023604054",
+              "country": "US"
+            }
           }
         ]
       },
@@ -774,11 +754,6 @@
       "resource": {
         "resourceType": "Organization",
         "id": "18061fd5-fda8-3e2d-87f0-0f3c87211bcc",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -817,21 +792,23 @@
           }
         ],
         "name": "CAMBRIDGE PUBLIC HEALTH COMMISSION",
-        "telecom": [
+        "contact": [
           {
-            "system": "phone",
-            "value": "6176651000"
-          }
-        ],
-        "address": [
-          {
-            "line": [
-              "1493 CAMBRIDGE ST"
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "6176651000"
+              }
             ],
-            "city": "SOMERVILLE",
-            "state": "MA",
-            "postalCode": "021431408",
-            "country": "US"
+            "address": {
+              "line": [
+                "1493 CAMBRIDGE ST"
+              ],
+              "city": "SOMERVILLE",
+              "state": "MA",
+              "postalCode": "021431408",
+              "country": "US"
+            }
           }
         ]
       },
@@ -845,11 +822,6 @@
       "resource": {
         "resourceType": "Organization",
         "id": "352f2e3b-0708-3eb4-9f7e-e73a685bf379",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -888,21 +860,23 @@
           }
         ],
         "name": "MARLBOROUGH HOSPITAL CORP",
-        "telecom": [
+        "contact": [
           {
-            "system": "phone",
-            "value": "5084815000"
-          }
-        ],
-        "address": [
-          {
-            "line": [
-              "157 UNION ST"
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "5084815000"
+              }
             ],
-            "city": "SOUTHBOROUGH",
-            "state": "MA",
-            "postalCode": "017721215",
-            "country": "US"
+            "address": {
+              "line": [
+                "157 UNION ST"
+              ],
+              "city": "SOUTHBOROUGH",
+              "state": "MA",
+              "postalCode": "017721215",
+              "country": "US"
+            }
           }
         ]
       },
@@ -916,11 +890,6 @@
       "resource": {
         "resourceType": "Organization",
         "id": "3d5fbf38-c781-3e04-8c7e-5a402611b7d4",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -959,21 +928,23 @@
           }
         ],
         "name": "DAVIS SQUARE FAMILY PRACTICE",
-        "telecom": [
+        "contact": [
           {
-            "system": "phone",
-            "value": "6176669577"
-          }
-        ],
-        "address": [
-          {
-            "line": [
-              "260 ELM ST"
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "6176669577"
+              }
             ],
-            "city": "SOMERVILLE",
-            "state": "MA",
-            "postalCode": "021442951",
-            "country": "US"
+            "address": {
+              "line": [
+                "260 ELM ST"
+              ],
+              "city": "SOMERVILLE",
+              "state": "MA",
+              "postalCode": "021442951",
+              "country": "US"
+            }
           }
         ]
       },
@@ -987,11 +958,6 @@
       "resource": {
         "resourceType": "Organization",
         "id": "89171335-b9c0-3326-98d6-a837d432b9fd",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1034,21 +1000,23 @@
           }
         ],
         "name": "WHITTIER REHABILTATION HOSPITAL",
-        "telecom": [
+        "contact": [
           {
-            "system": "phone",
-            "value": "5088712063"
-          }
-        ],
-        "address": [
-          {
-            "line": [
-              "150 FLANDERS ROAD"
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "5088712063"
+              }
             ],
-            "city": "LYNN",
-            "state": "MA",
-            "postalCode": "019042915",
-            "country": "US"
+            "address": {
+              "line": [
+                "150 FLANDERS ROAD"
+              ],
+              "city": "LYNN",
+              "state": "MA",
+              "postalCode": "019042915",
+              "country": "US"
+            }
           }
         ]
       },
@@ -1062,11 +1030,6 @@
       "resource": {
         "resourceType": "Organization",
         "id": "907b1d2f-2bf8-31b5-abc2-14d6b75faa96",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1105,21 +1068,23 @@
           }
         ],
         "name": "ASSABET FAMILY PODIATRY, INC",
-        "telecom": [
+        "contact": [
           {
-            "system": "phone",
-            "value": "5084813659"
-          }
-        ],
-        "address": [
-          {
-            "line": [
-              "340 MAPLE ST"
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "5084813659"
+              }
             ],
-            "city": "MARLBOROUGH",
-            "state": "MA",
-            "postalCode": "017523200",
-            "country": "US"
+            "address": {
+              "line": [
+                "340 MAPLE ST"
+              ],
+              "city": "MARLBOROUGH",
+              "state": "MA",
+              "postalCode": "017523200",
+              "country": "US"
+            }
           }
         ]
       },
@@ -1133,11 +1098,6 @@
       "resource": {
         "resourceType": "Organization",
         "id": "94ac48ba-e215-3ab9-ba88-a0b926d29cef",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1180,21 +1140,23 @@
           }
         ],
         "name": "MEDFORD REHABILITATION AND NURSING CENTER",
-        "telecom": [
+        "contact": [
           {
-            "system": "phone",
-            "value": "7813964400"
-          }
-        ],
-        "address": [
-          {
-            "line": [
-              "300 WINTHROP STREET"
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "7813964400"
+              }
             ],
-            "city": "MEDFORD",
-            "state": "MA",
-            "postalCode": "021552311",
-            "country": "US"
+            "address": {
+              "line": [
+                "300 WINTHROP STREET"
+              ],
+              "city": "MEDFORD",
+              "state": "MA",
+              "postalCode": "021552311",
+              "country": "US"
+            }
           }
         ]
       },
@@ -1208,11 +1170,6 @@
       "resource": {
         "resourceType": "Organization",
         "id": "dd280187-8662-3732-af81-595d10572911",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1251,21 +1208,23 @@
           }
         ],
         "name": "4499 ACUSHNET AVENUE OPERATING COMPANY, LLC",
-        "telecom": [
+        "contact": [
           {
-            "system": "phone",
-            "value": "5089956900"
-          }
-        ],
-        "address": [
-          {
-            "line": [
-              "4499 ACUSHNET AVE"
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "5089956900"
+              }
             ],
-            "city": "NEW BEDFORD",
-            "state": "MA",
-            "postalCode": "027454707",
-            "country": "US"
+            "address": {
+              "line": [
+                "4499 ACUSHNET AVE"
+              ],
+              "city": "NEW BEDFORD",
+              "state": "MA",
+              "postalCode": "027454707",
+              "country": "US"
+            }
           }
         ]
       },
@@ -1279,11 +1238,6 @@
       "resource": {
         "resourceType": "Organization",
         "id": "dd3307db-114c-3f11-be44-a9eef6bb3fc5",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1322,21 +1276,23 @@
           }
         ],
         "name": "LYNN COMMUNITY HEALTH",
-        "telecom": [
+        "contact": [
           {
-            "system": "phone",
-            "value": "7815962502"
-          }
-        ],
-        "address": [
-          {
-            "line": [
-              "269 UNION STREET"
+            "telecom": [
+              {
+                "system": "phone",
+                "value": "7815962502"
+              }
             ],
-            "city": "LYNN",
-            "state": "MA",
-            "postalCode": "019011201",
-            "country": "US"
+            "address": {
+              "line": [
+                "269 UNION STREET"
+              ],
+              "city": "LYNN",
+              "state": "MA",
+              "postalCode": "019011201",
+              "country": "US"
+            }
           }
         ]
       },
@@ -1350,11 +1306,6 @@
       "resource": {
         "resourceType": "Practitioner",
         "id": "c620c406-a485-3e82-96ee-d694b94c3ed2",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1415,11 +1366,6 @@
       "resource": {
         "resourceType": "Practitioner",
         "id": "4ef0c928-07fc-3db2-a5d0-09585c97040d",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1480,11 +1426,6 @@
       "resource": {
         "resourceType": "Practitioner",
         "id": "18d632b1-192e-3a78-9f33-2caf65afb418",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1545,11 +1486,6 @@
       "resource": {
         "resourceType": "Practitioner",
         "id": "86b4048c-a87b-348a-8f2c-99a6914c564d",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1610,11 +1546,6 @@
       "resource": {
         "resourceType": "Practitioner",
         "id": "2b8de98b-62b1-3c61-b6ba-34f909e953cc",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1675,11 +1606,6 @@
       "resource": {
         "resourceType": "Practitioner",
         "id": "8af3eb57-5a53-3368-a0cb-ab499f512efe",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1740,11 +1666,6 @@
       "resource": {
         "resourceType": "Practitioner",
         "id": "47d5a973-5df0-3bd3-912b-d321ea1513d0",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1805,11 +1726,6 @@
       "resource": {
         "resourceType": "Practitioner",
         "id": "be37c0e0-1468-359b-a19a-f17850198ce3",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1870,11 +1786,6 @@
       "resource": {
         "resourceType": "Practitioner",
         "id": "11231e3e-1c53-377f-b6b6-b8bd6a3ca608",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -1935,11 +1846,6 @@
       "resource": {
         "resourceType": "Practitioner",
         "id": "4b4cd48c-d24f-3682-b9e2-6c5a3b7b3157",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",
@@ -2000,11 +1906,6 @@
       "resource": {
         "resourceType": "Practitioner",
         "id": "6bba0506-13e0-3fa3-aa6b-427f0d176f58",
-        "meta": {
-          "profile": [
-            "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner"
-          ]
-        },
         "extension": [
           {
             "url": "http://synthetichealth.github.io/synthea/utilization-encounters-extension",

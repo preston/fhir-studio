@@ -275,6 +275,23 @@ test('SMART tokens require the current immutable tenant binding, including after
   } finally { smartSandboxRowId = 'private-id'; }
 });
 
+test('SMART clients cannot call $validate, and read-only collaborators can', async () => {
+  const collaborators = db.sandboxCollaborator.findUnique;
+  db.sandboxCollaborator.findUnique = (async ({ where }: { where: { sandboxId_userId?: { userId?: string } } }) =>
+    where.sandboxId_userId?.userId === 'viewer' ? { role: 'READ_ONLY' } : null) as typeof collaborators;
+  try {
+    const before = fhirRequests.length;
+    assert.equal((await request(gateway, 'POST', '/api/sandboxes/private/fhir/r4/Patient/$validate', { resourceType: 'Patient' }, undefined, true)).status, 403);
+    assert.equal(fhirRequests.length, before);
+    assert.equal((await request(gateway, 'POST', '/api/sandboxes/private/fhir/r4/Patient/$validate', { resourceType: 'Patient' }, 'viewer')).status, 200);
+    assert.equal(fhirRequests.at(-1)?.url, 'http://hapi.example.org/fhir/private/Patient/$validate');
+    assert.equal((await request(gateway, 'POST', '/api/sandboxes/private/fhir/r4/Patient', { resourceType: 'Patient' }, 'viewer')).status, 403);
+    assert.equal(fhirRequests.length, before + 1);
+  } finally {
+    db.sandboxCollaborator.findUnique = collaborators;
+  }
+});
+
 test('HAPI administration and batch tenant escapes are blocked even for sandbox owners', async () => {
   for (const path of ['$partition-management-list-partitions', '$expunge', 'Patient/$expunge', '$cql']) {
     const before = prefetchRequests.length;
@@ -298,7 +315,7 @@ test('HAPI administration and batch tenant escapes are blocked even for sandbox 
   const before = prefetchRequests.length;
   assert.equal((await request(gateway, 'POST', '/api/sandboxes/open/fhir/r4', {
     resourceType: 'Bundle', type: 'batch', entry: [{ resource: { resourceType: 'Parameters' }, request: { method: 'POST', url: 'Library/$evaluate' } }],
-  }, 'owner')).status, 403);
+  }, 'owner')).status, 400);
   assert.equal(prefetchRequests.length, before);
 });
 

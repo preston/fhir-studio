@@ -103,10 +103,10 @@ export function createAuthRouter(oidc: OidcBffConfig): Router {
       }
 
       const transient = JSON.parse(verified.payload) as OidcTransientState;
-      const currentUrl = new URL(
-        req.originalUrl || req.url,
-        `${req.protocol}://${req.get('host') || 'localhost:3000'}`,
-      );
+      // Present the registered SSO redirect. The hosting UI origin is a different host
+      // in local development (https://localhost vs http://localhost:3000).
+      const currentUrl = new URL(oidc.redirectUrl);
+      currentUrl.search = new URL(req.url || '', 'http://localhost').search;
 
       const tokenResponse = await authorizationCodeGrantWithSecretRotation(
         oidc,

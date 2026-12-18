@@ -14,6 +14,7 @@
           class="form-select py-1 ps-2"
           [ngModel]="sandboxService.activeSandbox()"
           (ngModelChange)="sandboxService.selectSandbox($event)"
+          [compareWith]="compareSandboxes"
         >
           @for (sb of sandboxService.sandboxes(); track sb.id) {
             <option [ngValue]="sb">{{ sb.name }} ({{ sb.fhirVersion }})</option>
@@ -62,22 +63,55 @@
 <div class="patient-banner bg-white border rounded p-3 mb-3 shadow-sm">
   <div class="row align-items-center g-3">
     <div class="col-md-3 border-end">
-      <div class="d-flex align-items-center gap-3">
-        <div class="avatar-circle bg-primary text-white fs-4 fw-bold">
-          {{ selectedPatient().name.charAt(0) }}
-        </div>
-        <div>
-          <h5 class="fw-bold text-dark mb-0">{{ selectedPatient().name }}</h5>
-          <div class="text-muted small">
-            <span>{{ selectedPatient().gender | titlecase }}</span> &bull;
-            <span>DOB: {{ selectedPatient().birthDate }}</span>
-            @if (selectedPatient().age) {
-              <span> ({{ selectedPatient().age }} yrs)</span>
+      @if (selectedPatient(); as patient) {
+        <div class="d-flex align-items-center gap-3">
+          <div class="avatar-circle bg-primary text-white fs-4 fw-bold">
+            {{ patient.name.charAt(0) }}
+          </div>
+          <div>
+            <h5 class="fw-bold text-dark mb-0">{{ patient.name }}</h5>
+            <div class="text-muted small">
+              @if (patient.gender) {
+                <span>{{ patient.gender | titlecase }}</span>
+              }
+              @if (patient.birthDate) {
+                @if (patient.gender) { <span> &bull; </span> }
+                <span>DOB: {{ patient.birthDate }}</span>
+              }
+              @if (patient.age !== undefined) {
+                <span> ({{ patient.age }} yrs)</span>
+              }
+            </div>
+            @if (patient.mrn) {
+              <div class="font-monospace small text-primary">{{ patient.mrn }}</div>
+            }
+            @if (clinicalLoadError()) {
+              <div class="small text-danger mt-1">{{ clinicalLoadError() }}</div>
             }
           </div>
-          <div class="font-monospace small text-primary">{{ selectedPatient().mrn }}</div>
         </div>
-      </div>
+      } @else if (loadingPatients()) {
+        <div class="d-flex align-items-center gap-2 text-muted">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <span>Loading patients...</span>
+        </div>
+      } @else if (clinicalLoadError() && !selectedPatient()) {
+        <div>
+          <div class="fw-semibold text-danger">{{ clinicalLoadError() }}</div>
+        </div>
+      } @else if (patients().length === 0) {
+        <div>
+          <div class="fw-semibold">No patients in this sandbox</div>
+          @if (authHasDataManager()) {
+            <a routerLink="/data-manager" [queryParams]="{ sandbox: sandboxService.activeSandbox()?.sandboxId }" class="small">Add patients in Data Manager</a>
+          }
+        </div>
+      } @else {
+        <div>
+          <div class="fw-semibold">No patient selected</div>
+          <button type="button" class="btn btn-link btn-sm p-0" (click)="showPatientModal.set(true)">Choose a patient</button>
+        </div>
+      }
     </div>
 
     <div class="col-md-3 border-end">
@@ -88,7 +122,9 @@
         @for (cond of patientConditions(); track $index) {
           <span class="badge bg-light text-dark border">{{ cond }}</span>
         }
-        @if (patientConditions().length === 0) {
+        @if (!selectedPatient()) {
+          <span class="text-muted small fst-italic">No patient selected</span>
+        } @else if (patientConditions().length === 0) {
           <span class="text-muted small fst-italic">No active conditions</span>
         }
       </div>
@@ -102,7 +138,9 @@
         @for (allergy of patientAllergies(); track $index) {
           <span class="badge bg-danger-subtle text-danger border border-danger-subtle">{{ allergy }}</span>
         }
-        @if (patientAllergies().length === 0) {
+        @if (!selectedPatient()) {
+          <span class="text-muted small">—</span>
+        } @else if (patientAllergies().length === 0) {
           <span class="text-muted small fst-italic">No known allergies</span>
         }
       </div>
@@ -110,10 +148,10 @@
 
     <div class="col-md-3">
       <div class="small text-muted">
-        Encounter: <strong class="text-dark">{{ selectedEncounter().displayName }}</strong>
+        Encounter: <strong class="text-dark">{{ selectedEncounter()?.displayName || 'None selected' }}</strong>
       </div>
       <div class="small text-muted">
-        Location: <strong class="text-dark">{{ selectedLocation().name }}</strong>
+        Location: <strong class="text-dark">{{ selectedLocation()?.name || 'None selected' }}</strong>
       </div>
     </div>
   </div>
@@ -173,7 +211,7 @@
           </label>
         </div>
 
-        <button class="btn btn-sm btn-primary text-nowrap flex-shrink-0 d-flex align-items-center gap-1 px-3" (click)="launchApplication()" [disabled]="launching()">
+        <button class="btn btn-sm btn-primary text-nowrap flex-shrink-0 d-flex align-items-center gap-1 px-3" (click)="launchApplication()" [disabled]="launching() || !selectedApplication()">
           @if (launching()) {
             <span class="spinner-border spinner-border-sm"></span>
           } @else {
@@ -238,8 +276,16 @@
       </div>
 
       <div class="col-md-7">
-        <label class="form-label fw-semibold">CDS Service Endpoint URL</label>
-        <input type="text" class="form-control form-control-sm" [ngModel]="customCdsServiceUrl()" (ngModelChange)="customCdsServiceUrl.set($event)" placeholder="https://example.com/cds-services/service-id">
+        <label class="form-label fw-semibold" for="cds-service-url">CDS Service Endpoint URL</label>
+        @if (cdsEndpoints().length > 0) {
+          <select id="cds-registered-endpoint" class="form-select form-select-sm mb-2" [ngModel]="customCdsServiceUrl()" (ngModelChange)="selectCdsEndpoint($event)">
+            <option value="">Custom URL</option>
+            @for (endpoint of cdsEndpoints(); track endpoint.id) {
+              <option [value]="endpoint.url">{{ endpoint.name }}</option>
+            }
+          </select>
+        }
+        <input id="cds-service-url" type="text" class="form-control form-control-sm" [ngModel]="customCdsServiceUrl()" (ngModelChange)="customCdsServiceUrl.set($event)" placeholder="https://cds.example.org/cds-services/service-id">
       </div>
 
       <div class="col-md-2 d-flex align-items-end">
@@ -283,7 +329,7 @@
               @if (card.suggestions && card.suggestions.length > 0) {
                 <div class="d-flex gap-2 mt-2">
                   @for (sug of card.suggestions; track sug.uuid ?? $index) {
-                    <button class="btn btn-sm btn-outline-primary">{{ sug.label }}</button>
+                    <button class="btn btn-sm btn-outline-primary" type="button" disabled title="Applying suggestions is not supported yet">{{ sug.label }}</button>
                   }
                 </div>
               }
@@ -327,13 +373,24 @@
                 <div>
                   <div class="fw-bold">{{ p.name }}</div>
                   <div class="small text-muted">
-                    <span>{{ p.gender | titlecase }}</span> &bull;
-                    <span>DOB: {{ p.birthDate }}</span>
-                    @if (p.age) { <span> ({{ p.age }} yrs)</span> }
+                    @if (p.gender) { <span>{{ p.gender | titlecase }}</span> }
+                    @if (p.birthDate) {
+                      @if (p.gender) { <span> &bull; </span> }
+                      <span>DOB: {{ p.birthDate }}</span>
+                    }
+                    @if (p.age !== undefined) { <span> ({{ p.age }} yrs)</span> }
                   </div>
                 </div>
-                <div class="font-monospace text-primary small">{{ p.mrn }}</div>
+                @if (p.mrn) {
+                  <div class="font-monospace text-primary small">{{ p.mrn }}</div>
+                }
               </button>
+            } @empty {
+              @if (patientSearchQuery().trim() && patients().length > 0) {
+                <div class="list-group-item text-muted">No patients match this filter.</div>
+              } @else {
+                <div class="list-group-item text-muted">No patients in this sandbox. @if (authHasDataManager()) { <a routerLink="/data-manager" [queryParams]="{ sandbox: sandboxService.activeSandbox()?.sandboxId }" (click)="showPatientModal.set(false)">Open Data Manager</a> }</div>
+              }
             }
           </div>
         </div>
@@ -360,10 +417,18 @@
               <button class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" (click)="selectEncounter(enc)">
                 <div>
                   <div class="fw-bold">{{ enc.displayName }}</div>
-                  <div class="small text-muted">Class: {{ enc.class }} &bull; Status: {{ enc.status }}</div>
+                  <div class="small text-muted">
+                    @if (enc.class) { <span>Class: {{ enc.class }}</span> }
+                    @if (enc.status) {
+                      @if (enc.class) { <span> &bull; </span> }
+                      <span>Status: {{ enc.status }}</span>
+                    }
+                  </div>
                 </div>
                 <span class="badge bg-secondary font-monospace">{{ enc.id }}</span>
               </button>
+            } @empty {
+              <div class="list-group-item text-muted">No encounters in this sandbox.</div>
             }
           </div>
         </div>
@@ -390,10 +455,18 @@
               <button class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" (click)="selectLocation(loc)">
                 <div>
                   <div class="fw-bold">{{ loc.name }}</div>
-                  <div class="small text-muted">Status: {{ loc.status }} &bull; Type: {{ loc.type || 'Clinic' }}</div>
+                  <div class="small text-muted">
+                    @if (loc.status) { <span>Status: {{ loc.status }}</span> }
+                    @if (loc.type) {
+                      @if (loc.status) { <span> &bull; </span> }
+                      <span>Type: {{ loc.type }}</span>
+                    }
+                  </div>
                 </div>
                 <span class="badge bg-secondary font-monospace">{{ loc.id }}</span>
               </button>
+            } @empty {
+              <div class="list-group-item text-muted">No locations in this sandbox.</div>
             }
           </div>
         </div>
@@ -420,7 +493,7 @@
           <ul class="nav nav-pills mb-3">
             <li class="nav-item">
               <button class="nav-link" [class.active]="inspectorActiveTab() === 'jwt'" (click)="inspectorActiveTab.set('jwt')">
-                <i class="bi bi-key-fill me-1"></i> Decoded ID Token & Claims
+                <i class="bi bi-key-fill me-1"></i> Launch Context Preview
               </button>
             </li>
             <li class="nav-item">
@@ -440,17 +513,17 @@
               <div class="col-md-6">
                 <h6 class="fw-bold text-muted small text-uppercase">Structured Launch Context Claims</h6>
                 <div class="card p-3 bg-light font-monospace small">
-                  <div><strong>launch:</strong> {{ activeLaunchToken() || 'None (Launch not initiated)' }}</div>
-                  <div><strong>patient:</strong> {{ selectedPatient().id }}</div>
-                  <div><strong>encounter:</strong> {{ selectedEncounter().id }}</div>
-                  <div><strong>location:</strong> {{ selectedLocation().id }}</div>
-                  <div><strong>user:</strong> {{ selectedPersona()?.personaUserId || 'practitioner-1' }}</div>
-                  <div><strong>scope:</strong> {{ selectedApplication()?.scope || 'patient/*.rs launch openid fhirUser' }}</div>
+                  <div><strong>launch:</strong> {{ activeLaunchToken() || 'None' }}</div>
+                  <div><strong>patient:</strong> {{ selectedPatient()?.id || 'None' }}</div>
+                  <div><strong>encounter:</strong> {{ selectedEncounter()?.id || 'None' }}</div>
+                  <div><strong>location:</strong> {{ selectedLocation()?.id || 'None' }}</div>
+                  <div><strong>user:</strong> {{ selectedPersona()?.personaUserId || 'None' }}</div>
+                  <div><strong>scope:</strong> {{ selectedApplication()?.scope || 'None' }}</div>
                 </div>
               </div>
 
               <div class="col-md-6">
-                <h6 class="fw-bold text-muted small text-uppercase">Decoded id_token JWT Payload</h6>
+                <h6 class="fw-bold text-muted small text-uppercase">Expected Claims Preview</h6>
                 <pre class="bg-dark text-light p-3 rounded small font-monospace overflow-auto" style="max-height: 250px;">{{ simulatedIdTokenPayload() | json }}</pre>
               </div>
             </div>
@@ -465,7 +538,11 @@
                     <div class="small text-muted">{{ evt.detail }}</div>
                   </div>
                   <div class="text-end">
-                    <span class="badge bg-success-subtle text-success border border-success-subtle">{{ evt.time }}</span>
+                    <span class="badge border" [ngClass]="{
+                      'bg-success-subtle text-success border-success-subtle': evt.status === 'success',
+                      'bg-info-subtle text-info border-info-subtle': evt.status === 'info',
+                      'bg-secondary-subtle text-secondary border-secondary-subtle': evt.status === 'pending'
+                    }">{{ evt.time }}</span>
                   </div>
                 </div>
               }

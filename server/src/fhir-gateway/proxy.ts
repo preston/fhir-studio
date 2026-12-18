@@ -15,7 +15,12 @@ import {
   assertFhirReleaseEnabled,
 } from '../hapi/partition_client.js';
 import { postFhirBatchBundle, type FhirBatchBundle } from '../hapi/batch.js';
-import { verifySandboxAccess } from './security.js';
+import {
+  isDelegatedGatewayOperation,
+  isDelegatedLibraryEvaluate,
+  isDelegatedValidateOperation,
+  verifySandboxAccess,
+} from './security.js';
 import { rewriteFhirPayload, rewriteHeaderUrl } from './url_rewriter.js';
 import { hasPermission } from '../authorization/permissions.js';
 import { loadStudioOrigin } from '../hosted/config.js';
@@ -23,6 +28,7 @@ import { loadStudioOrigin } from '../hosted/config.js';
 import { routeParam } from '../http/routeParam.js';
 import { isSafeFhirPath, isSafeFhirBundle, isUnsafeHapiOperationPath } from './path.js';
 import { patientSearchConstraint, validPatientWriteAssociation } from './patient-scope.js';
+import { publicHttpUrl } from '../http/public-request.js';
 
 const READ_ONLY_KNOWLEDGE_OPERATIONS = new Set([
   'validate', 'validate-code', 'expand', 'lookup', 'subsumes', 'find-matches', 'meta',
@@ -43,15 +49,68 @@ function isKnowledgeMutationRequest(method: string, path: string, resourceType?:
   return m === 'POST' || m === 'PUT' || m === 'PATCH' || m === 'DELETE';
 }
 
-function bundleMutatesDefaultKnowledge(bundle: FhirBatchBundle): boolean {
+function subscriptionEndpointRejected(value: unknown): boolean {
+  if (typeof value !== 'string' || !value) return false;
+  try {
+    publicHttpUrl(value);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function rejectsSubscriptionEndpoint(resource: unknown): boolean {
+  if (!resource || typeof resource !== 'object') return false;
+  const subscription = resource as { resourceType?: string; endpoint?: unknown; channel?: { endpoint?: unknown } };
+  if (subscription.resourceType !== 'Subscription') return false;
+  // R4 stores the URL on channel.endpoint. R5 stores it on Subscription.endpoint.
+  return subscriptionEndpointRejected(subscription.channel?.endpoint)
+    || subscriptionEndpointRejected(subscription.endpoint);
+}
+
+function walkBundleEntries(bundle: FhirBatchBundle, visit: (entry: NonNullable<FhirBatchBundle['entry']>[number]) => boolean, depth = 0): boolean {
+  if (depth > 10) return true;
   for (const entry of bundle.entry || []) {
+    if (visit(entry)) return true;
+    const resource = entry.resource as { resourceType?: string; type?: string; entry?: FhirBatchBundle['entry'] } | undefined;
+    if (resource?.resourceType === 'Bundle' && ['batch', 'transaction'].includes(resource.type ?? '')) {
+      if (walkBundleEntries(resource as FhirBatchBundle, visit, depth + 1)) return true;
+    }
+  }
+  return false;
+}
+
+function bundleMutatesDefaultKnowledge(bundle: FhirBatchBundle): boolean {
+  return walkBundleEntries(bundle, (entry) => {
     const rt =
       String(entry.request?.url || '').split('?')[0].split('/')[0] ||
       entry.resource?.resourceType;
     const method = String(entry.request?.method || 'GET').toUpperCase();
-    if (isKnowledgeMutationRequest(method, String(entry.request?.url || ''), rt)) return true;
-  }
-  return false;
+    return isKnowledgeMutationRequest(method, String(entry.request?.url || ''), rt);
+  });
+}
+
+function bundleRejectsSubscriptionWrite(bundle: FhirBatchBundle): boolean {
+  return walkBundleEntries(bundle, (entry) => {
+    const method = String(entry.request?.method || '').toUpperCase();
+    const path = String(entry.request?.url || '').split('?')[0];
+    const type = path.split('/').filter(Boolean)[0];
+    if (method === 'PATCH' && type === 'Subscription') return true;
+    return ['POST', 'PUT', 'PATCH'].includes(method) && rejectsSubscriptionEndpoint(entry.resource);
+  });
+}
+
+function libraryEvaluateEndpointsMatch(body: unknown, proxyBaseUrl: string): boolean {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const parameters = body as { resourceType?: string; parameter?: Array<{ name?: string; resource?: { resourceType?: string; address?: unknown } }> };
+  if (parameters.resourceType !== 'Parameters' || !Array.isArray(parameters.parameter)) return false;
+  const expected = proxyBaseUrl.replace(/\/+$/, '');
+  const required = ['dataEndpoint', 'contentEndpoint', 'terminologyEndpoint'];
+  return required.every((name) => {
+    const match = parameters.parameter!.find((parameter) => parameter.name === name);
+    const address = typeof match?.resource?.address === 'string' ? match.resource.address.replace(/\/+$/, '') : '';
+    return match?.resource?.resourceType === 'Endpoint' && address === expected;
+  });
 }
 
 export function createFhirGatewayRouter(): Router {
@@ -66,6 +125,13 @@ export function createFhirGatewayRouter(): Router {
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; frame-ancestors 'none'");
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const sandboxId = routeParam(req.params.sandboxId);
+    if (sandboxId.toLowerCase() === '_all') {
+      res.status(400).json({
+        resourceType: 'OperationOutcome',
+        issue: [{ severity: 'error', code: 'invalid', diagnostics: 'Sandbox id _ALL is reserved.' }],
+      });
+      return;
+    }
     const versionParam = (routeParam(req.params.version) || 'r4').toUpperCase();
 
     try {
@@ -124,7 +190,14 @@ export function createFhirGatewayRouter(): Router {
         ? `/${pathParam}`
         : '';
     if (!isSafeFhirPath(subpath)) { res.sendStatus(400); return; }
-    if (isUnsafeHapiOperationPath(subpath) || subpath.split('/').filter(Boolean)[0]?.startsWith('$')) { res.status(403).json({ error: 'HAPI system administration is not exposed through sandbox endpoints.' }); return; }
+    const operationSegment = subpath.split('/').some((segment) => segment.startsWith('$'));
+    if (
+      isUnsafeHapiOperationPath(subpath) ||
+      (operationSegment && !isDelegatedGatewayOperation(req.method, subpath))
+    ) {
+      res.status(403).json({ error: 'HAPI system administration is not exposed through sandbox endpoints.' });
+      return;
+    }
     const forwardedQuery = { ...req.query };
     let forwardedBody: unknown = req.body;
 
@@ -148,6 +221,7 @@ export function createFhirGatewayRouter(): Router {
         method: req.method,
         path: subpath,
         resourceType,
+        query: req.query as Record<string, unknown>,
       },
     );
 
@@ -257,6 +331,10 @@ export function createFhirGatewayRouter(): Router {
         res.status(400).json({ error: 'Bundle entries must use relative FHIR URLs within this sandbox; partition administration is forbidden.' });
         return;
       }
+      if (bundleRejectsSubscriptionWrite(body as FhirBatchBundle)) {
+        res.status(400).json({ error: 'Subscription rest-hook endpoints must be public HTTPS URLs.' });
+        return;
+      }
       if (bundleMutatesDefaultKnowledge(body as FhirBatchBundle) && !canPublishKnowledge) {
         denyKnowledgeWrite();
         return;
@@ -266,7 +344,7 @@ export function createFhirGatewayRouter(): Router {
           hapiBaseUrl,
           sandbox.sandboxId,
           body as FhirBatchBundle,
-          { timeoutMs: 30_000 },
+          { timeoutMs: 180_000 },
         );
         // Mixed batches may return absolute URLs from both the sandbox and DEFAULT partitions.
         let rewrittenBody = rewriteFhirPayload(
@@ -279,6 +357,7 @@ export function createFhirGatewayRouter(): Router {
           `${hapiBaseUrl}/${HAPI_DEFAULT_PARTITION_NAME}`,
           proxyBaseUrl,
         );
+        res.setHeader('Content-Type', 'application/fhir+json');
         res.status(result.status).send(rewrittenBody);
       } catch (err: any) {
         console.error(`FHIR Gateway Bundle partition routing error:`, err.message);
@@ -288,7 +367,7 @@ export function createFhirGatewayRouter(): Router {
             {
               severity: 'error',
               code: 'transient',
-              diagnostics: `FHIR Gateway unable to submit batch Bundle to HAPI FHIR (${err.message}).`,
+              diagnostics: 'FHIR Gateway could not submit the batch to the FHIR server.',
             },
           ],
         });
@@ -296,8 +375,28 @@ export function createFhirGatewayRouter(): Router {
       return;
     }
 
-    if (isKnowledgeMutationRequest(req.method, subpath, resourceType) && !canPublishKnowledge) {
+    if (isDelegatedLibraryEvaluate(req.method, subpath)) {
+      if (!libraryEvaluateEndpointsMatch(forwardedBody, proxyBaseUrl)) {
+        res.status(403).json({
+          resourceType: 'OperationOutcome',
+          issue: [{
+            severity: 'error',
+            code: 'forbidden',
+            diagnostics: 'Library/$evaluate Endpoint addresses must match this sandbox FHIR base URL.',
+          }],
+        });
+        return;
+      }
+    } else if (isKnowledgeMutationRequest(req.method, subpath, resourceType) && !canPublishKnowledge) {
       denyKnowledgeWrite();
+      return;
+    }
+    if (req.method === 'PATCH' && resourceType === 'Subscription') {
+      res.status(400).json({ error: 'Subscription PATCH is not permitted; replace the resource with PUT using a public HTTPS endpoint.' });
+      return;
+    }
+    if (['POST', 'PUT'].includes(req.method) && resourceType === 'Subscription' && rejectsSubscriptionEndpoint(forwardedBody)) {
+      res.status(400).json({ error: 'Subscription rest-hook endpoints must be public HTTPS URLs.' });
       return;
     }
 
@@ -306,6 +405,7 @@ export function createFhirGatewayRouter(): Router {
     const targetUrl = `${hapiBaseUrl}/${hapiPartitionName}${subpath}`;
     const hapiTenantBaseUrl = `${hapiBaseUrl}/${hapiPartitionName}`;
 
+    const binaryRead = resourceType === 'Binary' && ['GET', 'HEAD'].includes(req.method.toUpperCase());
     try {
       const response = await axios({
         method: req.method,
@@ -318,8 +418,9 @@ export function createFhirGatewayRouter(): Router {
           ...Object.fromEntries(['Prefer', 'If-Match', 'If-None-Match', 'If-None-Exist', 'If-Modified-Since', 'If-Unmodified-Since']
             .flatMap(name => req.get(name) ? [[name, req.get(name)!]] : [])),
         },
+        responseType: binaryRead ? 'arraybuffer' : 'json',
         validateStatus: () => true, // Forward all status codes from HAPI
-        timeout: 30_000,
+        timeout: isDelegatedValidateOperation(req.method, subpath) && (resourceType === 'Bundle' || !resourceType) ? 180_000 : 30_000,
       });
 
       // Rewrite response headers so clients always see the sandbox gateway base URL
@@ -332,8 +433,14 @@ export function createFhirGatewayRouter(): Router {
       if (response.headers['content-type']) {
         res.setHeader('Content-Type', String(response.headers['content-type']));
       }
-      for (const name of ['etag', 'last-modified', 'preference-applied', 'retry-after']) {
+      for (const name of ['etag', 'last-modified', 'preference-applied', 'retry-after', 'x-progress']) {
         if (response.headers[name]) res.setHeader(name, String(response.headers[name]));
+      }
+
+      if (binaryRead) {
+        const bytes = response.data ? Buffer.from(response.data as ArrayBuffer) : Buffer.alloc(0);
+        res.status(response.status).send(bytes);
+        return;
       }
 
       // Rewrite response payload URLs
@@ -348,7 +455,7 @@ export function createFhirGatewayRouter(): Router {
           {
             severity: 'error',
             code: 'transient',
-            diagnostics: `FHIR Gateway unable to reach backend HAPI FHIR JPA server at ${targetUrl}. Ensure the container is running.`,
+              diagnostics: 'FHIR Gateway could not reach the FHIR server.',
           },
         ],
       });

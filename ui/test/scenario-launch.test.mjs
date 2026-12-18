@@ -25,6 +25,7 @@ await build({
   stdin: {
     contents: `
       export { EhrSimulatorComponent } from './ehr-simulator/ehr-simulator.component.ts';
+      export { DataManagerComponent } from './data-manager/data-manager.component.ts';
       export { ScenariosManagerComponent } from './scenarios/scenarios-manager.component.ts';
       export { HostedApplicationsComponent } from './applications/hosted-applications.component.ts';
       export { HostingService } from './core/services/hosting.service.ts';
@@ -82,7 +83,7 @@ function setup(Component, options = {}) {
   const fhirRequests = [];
   const hostingRequests = [];
   const activeSandbox = signal(sandbox);
-  const queryParams = new BehaviorSubject(convertToParamMap({ sandbox: sandbox.sandboxId, scenario: scenario.id }));
+  const queryParams = new BehaviorSubject(convertToParamMap(options.query ?? { sandbox: sandbox.sandboxId, scenario: scenario.id }));
   globalThis.window = {
     location: { origin: browserOrigin },
     open: (...args) => {
@@ -119,11 +120,12 @@ function setup(Component, options = {}) {
     } },
     { provide: components.CdsHooksService, useValue: { getEndpoints: () => of({ endpoints: [] }) } },
     { provide: components.FhirService, useValue: {
-      search: (_sandboxId, _version, type) => {
+      search: (_sandboxId, _version, type, params) => {
         const response = new Subject();
-        fhirRequests.push({ type, response });
+        fhirRequests.push({ type, params, response });
         return response;
       },
+      getCapabilityStatement: () => options.capability || of({ rest: [{ resource: [{ type: 'Patient' }] }] }),
     } },
     { provide: components.ToastService, useValue: { error: (message) => errors.push(message) } },
   ] });
@@ -143,6 +145,7 @@ function assertSavedLaunch(launch) {
     applicationId: 'saved-app', clientId: 'saved-client', scope: applications[1].scope,
     userPersonaId: 'saved-persona', patientFhirId: 'saved-patient', patientName: 'Saved Patient',
     encounterFhirId: 'saved-encounter', locationFhirId: 'saved-location',
+    needPatientBanner: true,
     fhirContext: [
       { type: 'Patient', reference: 'Patient/saved-patient' },
       { type: 'Encounter', reference: 'Encounter/saved-encounter' },
@@ -179,7 +182,7 @@ test('EHR waits for scenario, application, and persona lookups before launching 
 
   // Saved resources need not be in the first page of the FHIR search results.
   for (const type of ['Patient', 'Encounter', 'Location']) {
-    reply(state.fhirRequests.find((request) => request.type === type).response, { entry: [{ resource: { id: 'unrelated-first-result' } }] });
+    reply(state.fhirRequests.find((request) => request.type === type).response, { entry: [{ resource: { resourceType: type, id: 'unrelated-first-result' } }] });
   }
   assert.equal(state.component.selectedPatient().id, scenario.patientFhirId);
   assert.equal(state.component.selectedEncounter().id, scenario.encounterFhirId);
@@ -197,8 +200,8 @@ test('EHR waits for scenario, application, and persona lookups before launching 
 test('FHIR results enrich matching saved selections without choosing the first result', () => {
   const state = setup(components.EhrSimulatorComponent);
   reply(state.fhirRequests.find((request) => request.type === 'Patient').response, { entry: [
-    { resource: { id: 'another-patient' } },
-    { resource: { id: scenario.patientFhirId, name: [{ given: ['Updated'], family: 'Patient' }] } },
+    { resource: { resourceType: 'Patient', id: 'another-patient' } },
+    { resource: { resourceType: 'Patient', id: scenario.patientFhirId, name: [{ given: ['Updated'], family: 'Patient' }] } },
   ] });
   assert.equal(state.component.selectedPatient().name, 'Updated Patient');
   assert.equal(state.component.selectedPatient().id, scenario.patientFhirId);
@@ -210,9 +213,60 @@ test('default application and persona resolve while empty clinical context stays
   const state = setup(components.EhrSimulatorComponent, { scenarios: of({ scenarios: [emptyScenario] }) });
   assert.equal(state.launches[0].data.applicationId, applications[0].id);
   assert.equal(state.launches[0].data.userPersonaId, personas[0].id);
-  assert.equal(state.launches[0].data.patientFhirId, '');
-  assert.equal(state.launches[0].data.encounterFhirId, '');
+  assert.equal(state.launches[0].data.patientFhirId, null);
+  assert.equal(state.launches[0].data.encounterFhirId, null);
   assert.deepEqual(state.launches[0].data.fhirContext, []);
+});
+
+test('an empty sandbox stays clear when FHIR omits search entries', () => {
+  const state = setup(components.EhrSimulatorComponent, { query: { sandbox: sandbox.sandboxId } });
+  assert.equal(state.launches.length, 0);
+  assert.equal(state.component.selectedPatient(), null);
+  reply(state.fhirRequests.find((request) => request.type === 'Patient').response, {});
+  reply(state.fhirRequests.find((request) => request.type === 'Encounter').response, {});
+  reply(state.fhirRequests.find((request) => request.type === 'Location').response, {});
+  assert.equal(state.component.selectedPatient(), null);
+  assert.equal(state.component.selectedEncounter(), null);
+  assert.equal(state.component.selectedLocation(), null);
+  assert.deepEqual(state.component.patientConditions(), []);
+  assert.deepEqual(state.component.patientAllergies(), []);
+});
+
+test('switching sandboxes ignores a late patient search from the previous sandbox', () => {
+  const state = setup(components.EhrSimulatorComponent, { query: { sandbox: sandbox.sandboxId } });
+  const first = state.fhirRequests.find((request) => request.type === 'Patient');
+  state.activeSandbox.set({ sandboxId: 'other-sandbox', fhirVersion: 'R4' });
+  TestBed.tick();
+  first.response.next({ entry: [{ resource: { resourceType: 'Patient', id: 'late-patient', name: [{ family: 'Late' }] } }] });
+  assert.equal(state.component.selectedPatient(), null);
+});
+
+test('a late condition response cannot replace the current patient context', () => {
+  const state = setup(components.EhrSimulatorComponent, { query: { sandbox: sandbox.sandboxId } });
+  reply(state.fhirRequests.find((request) => request.type === 'Patient').response, { entry: [
+    { resource: { resourceType: 'Patient', id: 'p1', name: [{ family: 'One' }] } },
+    { resource: { resourceType: 'Patient', id: 'p2', name: [{ family: 'Two' }] } },
+  ] });
+  const staleCondition = state.fhirRequests.find((request) => request.type === 'Condition');
+  const staleAllergy = state.fhirRequests.find((request) => request.type === 'AllergyIntolerance');
+  state.component.selectPatient(state.component.patients()[1]);
+  staleCondition.response.next({ entry: [{ resource: { resourceType: 'Condition', code: { text: 'Stale' } } }] });
+  staleAllergy.response.next({ entry: [{ resource: { resourceType: 'AllergyIntolerance', code: { text: 'Stale allergy' } } }] });
+  assert.deepEqual(state.component.patientConditions(), []);
+  assert.deepEqual(state.component.patientAllergies(), []);
+  state.fhirRequests.filter((request) => request.type === 'Condition').at(-1).response.next({ entry: [{ resource: { resourceType: 'Condition', code: { text: 'Current' } } }] });
+  state.fhirRequests.filter((request) => request.type === 'AllergyIntolerance').at(-1).response.next({ entry: [{ resource: { resourceType: 'AllergyIntolerance', code: { text: 'Peanuts' } } }] });
+  assert.deepEqual(state.component.patientConditions(), ['Current']);
+  assert.deepEqual(state.component.patientAllergies(), ['Peanuts']);
+  assert.equal(state.component.selectedPatient().id, 'p2');
+});
+
+test('new scenarios start without a saved patient or encounter', () => {
+  const state = setup(components.ScenariosManagerComponent);
+  state.component.openCreateScenario();
+  assert.equal(state.component.scenarioForm.patientFhirId, '');
+  assert.equal(state.component.scenarioForm.patientName, '');
+  assert.equal(state.component.scenarioForm.encounterFhirId, '');
 });
 
 for (const [label, options] of [
@@ -280,6 +334,99 @@ test('standalone does not substitute a default application when the saved applic
   assert.equal(state.windows[0].closed, true);
   assert.match(state.errors[0], /application is unavailable/);
   assert.equal(state.component.launchingScenarioId(), null);
+});
+
+test('switching patients clears the selected encounter and scopes the next encounter search', () => {
+  const state = setup(components.EhrSimulatorComponent, { query: { sandbox: sandbox.sandboxId } });
+  reply(state.fhirRequests.find((request) => request.type === 'Patient').response, { entry: [
+    { resource: { resourceType: 'Patient', id: 'p1', name: [{ family: 'One' }] } },
+    { resource: { resourceType: 'Patient', id: 'p2', name: [{ family: 'Two' }] } },
+  ] });
+  const initialEncounterSearch = state.fhirRequests.find((request) => request.type === 'Encounter');
+  assert.equal(initialEncounterSearch.params.patient, 'p1');
+  reply(initialEncounterSearch.response, { entry: [
+    { resource: { resourceType: 'Encounter', id: 'e1', status: 'finished' } },
+  ] });
+  assert.equal(state.component.selectedEncounter().id, 'e1');
+  state.component.selectPatient(state.component.patients()[1]);
+  assert.equal(state.component.selectedEncounter(), null);
+  const encounterSearch = state.fhirRequests.filter((request) => request.type === 'Encounter').at(-1);
+  assert.equal(encounterSearch.params.patient, 'p2');
+});
+
+test('switching patients relaunches only after the new patient encounter loads', () => {
+  const state = setup(components.EhrSimulatorComponent, { query: { sandbox: sandbox.sandboxId } });
+  reply(state.fhirRequests.find((request) => request.type === 'Patient').response, { entry: [
+    { resource: { resourceType: 'Patient', id: 'p1', name: [{ family: 'One' }] } },
+    { resource: { resourceType: 'Patient', id: 'p2', name: [{ family: 'Two' }] } },
+  ] });
+  reply(state.fhirRequests.find((request) => request.type === 'Encounter').response, { entry: [
+    { resource: { resourceType: 'Encounter', id: 'e1', status: 'finished' } },
+  ] });
+  assert.equal(state.launches.length, 0);
+  state.component.selectPatient(state.component.patients()[1]);
+  assert.equal(state.launches.length, 0);
+  reply(state.fhirRequests.filter((request) => request.type === 'Encounter').at(-1).response, { entry: [
+    { resource: { resourceType: 'Encounter', id: 'e2', status: 'finished' } },
+  ] });
+  assert.equal(state.launches.length, 1);
+  assert.equal(state.launches[0].data.patientFhirId, 'p2');
+  assert.equal(state.launches[0].data.encounterFhirId, 'e2');
+});
+
+test('a late launch response cannot overwrite a newer launch in the same sandbox', () => {
+  const state = setup(components.EhrSimulatorComponent);
+  assert.equal(state.launches.length, 1);
+  state.component.launchApplication();
+  assert.equal(state.launches.length, 2);
+  reply(state.launches[0].response, { ...launchContext, launch: 'stale-token' });
+  assert.equal(state.component.rawLaunchUrl(), null);
+  reply(state.launches[1].response, { ...launchContext, launch: 'fresh-token' });
+  assert.match(state.component.rawLaunchUrl(), /launch=fresh-token/);
+});
+
+test('an invalid scenario still loads FHIR context without launching', () => {
+  const state = setup(components.EhrSimulatorComponent, { scenarios: of({ scenarios: [] }) });
+  assert.equal(state.launches.length, 0);
+  assert.ok(state.fhirRequests.some((request) => request.type === 'Patient'));
+  reply(state.fhirRequests.find((request) => request.type === 'Patient').response, { entry: [
+    { resource: { resourceType: 'Patient', id: 'p1', name: [{ family: 'One' }] } },
+  ] });
+  assert.equal(state.component.selectedPatient().id, 'p1');
+});
+
+test('same-sandbox seed job updates do not relaunch the EHR simulator', () => {
+  const state = setup(components.EhrSimulatorComponent);
+  assert.equal(state.launches.length, 1);
+  reply(state.launches[0].response, launchContext);
+  state.activeSandbox.set({ ...sandbox, seedJob: { id: 'seed-1', status: 'in_progress' } });
+  TestBed.tick();
+  assert.equal(state.launches.length, 1);
+});
+
+test('Data Manager resets editor state only when the sandbox id changes', () => {
+  const activeSandbox = signal({ sandboxId: 'alpha', fhirVersion: 'R4' });
+  TestBed.configureTestingModule({ providers: [
+    { provide: DOCUMENT, useValue: { querySelectorAll: () => [] } },
+    { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) }, queryParamMap: of(convertToParamMap({})) } },
+    { provide: components.SandboxService, useValue: { activeSandbox, sandboxes: signal([{ sandboxId: 'alpha', fhirVersion: 'R4' }]), getSandboxes: () => of({ sandboxes: [] }), selectSandbox: () => undefined } },
+    { provide: components.FhirService, useValue: {
+      getCapabilityStatement: () => of({ rest: [{ resource: [{ type: 'Patient' }] }] }),
+      search: () => of({ entry: [{ resource: { resourceType: 'Patient', id: 'p1' } }], total: 1 }),
+    } },
+    { provide: components.ToastService, useValue: { error: () => undefined, success: () => undefined } },
+  ] });
+  const component = TestBed.runInInjectionContext(() => new components.DataManagerComponent());
+  TestBed.tick();
+  component.inspectResource({ resourceType: 'Patient', id: 'p1' });
+  component.editedJson.set('{"resourceType":"Patient","id":"p1","note":"keep"}');
+  activeSandbox.set({ sandboxId: 'alpha', fhirVersion: 'R4', seedJob: { status: 'completed' } });
+  TestBed.tick();
+  assert.match(component.editedJson(), /keep/);
+  activeSandbox.set({ sandboxId: 'beta', fhirVersion: 'R4' });
+  TestBed.tick();
+  assert.equal(component.selectedResource(), null);
+  assert.equal(component.editedJson(), '');
 });
 
 test('GitHub Repositories uses the canonical launch issuer when opened on the UI development origin', async () => {

@@ -133,6 +133,24 @@
                 }}</a
               >
             </div>
+          } @else if (!connection()?.installations?.length) {
+            <div class="connection-prompt mb-4">
+              <h4 class="h6">
+                <i class="bi bi-github me-2" aria-hidden="true"></i>Grant
+                repository access
+              </h4>
+              <p class="small text-body-secondary">
+                GitHub is connected, but Studio cannot see any repositories
+                yet. Choose the account and repositories this deployment may
+                use.
+              </p>
+              <a
+                href="/api/github/install?returnTo=/deployment/github-repositories"
+                class="btn btn-primary"
+                (click)="rememberWizard()"
+                >Manage repository access</a
+              >
+            </div>
           }
           <form (ngSubmit)="create()">
             <fieldset [disabled]="busy()">
@@ -161,7 +179,9 @@
                     class="form-select"
                     [(ngModel)]="form.installationId"
                     (ngModelChange)="installationChanged()"
-                    [disabled]="!githubReady()"
+                    [disabled]="
+                      !githubReady() || !connection()?.installations?.length
+                    "
                     required
                   >
                     <option value="">Choose an account</option>
@@ -204,14 +224,16 @@
                 <div
                   class="col-12 d-flex flex-wrap align-items-center gap-3 repository-help"
                 >
-                  <a
-                    href="/api/github/install?returnTo=/deployment/github-repositories"
-                    (click)="rememberWizard()"
-                    >Manage repository access<i
-                      class="bi bi-arrow-up-right ms-1"
-                      aria-hidden="true"
-                    ></i
-                  ></a>
+                  @if (githubReady()) {
+                    <a
+                      href="/api/github/install?returnTo=/deployment/github-repositories"
+                      (click)="rememberWizard()"
+                      >Manage repository access<i
+                        class="bi bi-arrow-up-right ms-1"
+                        aria-hidden="true"
+                      ></i
+                    ></a>
+                  }
                   <button
                     type="button"
                     class="btn btn-sm btn-link p-0"

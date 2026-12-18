@@ -12,7 +12,6 @@ import type {
   JobStatus,
 } from '@fhir-studio/core';
 import { AdministrationService } from '../../core/services/administration.service.js';
-import { SandboxService, type Sandbox } from '../../core/services/sandbox.service.js';
 import { ToastService } from '../../core/services/toast.service.js';
 
 export type JobSortField = NonNullable<JobFilter['sortBy']>;
@@ -28,12 +27,10 @@ export class AdminJobsComponent implements OnInit, OnDestroy {
   readonly activeTab = signal<'runs' | 'schedules'>('runs');
   private readonly route = inject(ActivatedRoute);
   public readonly administrationService = inject(AdministrationService);
-  public readonly sandboxService = inject(SandboxService);
 
   public readonly jobs = signal<BackgroundJob[]>([]);
   public readonly jobsSummary = signal<JobSummary | null>(null);
   public readonly totalJobs = signal<number>(0);
-  public readonly allSandboxes = signal<Sandbox[]>([]);
   public readonly loading = signal<boolean>(false);
   public readonly errorMessage = signal<string | null>(null);
 
@@ -80,23 +77,10 @@ export class AdminJobsComponent implements OnInit, OnDestroy {
   public readonly showJobDetailModal = signal<boolean>(false);
   public readonly selectedJob = signal<BackgroundJob | null>(null);
 
-  public readonly showTestJobModal = signal<boolean>(false);
-  public testJobForm = {
-    name: 'Synthetic Test Worker Job',
-    steps: 5,
-    stepDelayMs: 1000,
-    message: 'Simulated data analysis batch',
-    failAtStep: null as number | null,
-    sandboxId: '',
-  };
-
   ngOnInit(): void {
     const scheduleId = this.route.snapshot.queryParamMap.get('scheduleId');
     if (scheduleId) this.jobFilters.update(f => ({ ...f, scheduleId }));
     this.loadJobs();
-    this.sandboxService.getSandboxes().subscribe({
-      next: (res) => this.allSandboxes.set(res.sandboxes),
-    });
     this.startJobsPolling();
   }
 
@@ -248,48 +232,6 @@ export class AdminJobsComponent implements OnInit, OnDestroy {
   public inspectJob(job: BackgroundJob): void {
     this.selectedJob.set(job);
     this.showJobDetailModal.set(true);
-  }
-
-  public openTestJobModal(): void {
-    const sbs = this.allSandboxes();
-    this.testJobForm = {
-      name: `Synthetic Test Worker Job #${Math.floor(Math.random() * 1000)}`,
-      steps: 6,
-      stepDelayMs: 1000,
-      message: 'Simulated data analysis batch',
-      failAtStep: null,
-      sandboxId: sbs.length > 0 ? sbs[0].sandboxId : '',
-    };
-    this.showTestJobModal.set(true);
-  }
-
-  public triggerTestJob(): void {
-    const inputPayload: Record<string, any> = {
-      steps: Number(this.testJobForm.steps),
-      stepDelayMs: Number(this.testJobForm.stepDelayMs),
-      message: this.testJobForm.message,
-    };
-    if (this.testJobForm.failAtStep) {
-      inputPayload['failAtStep'] = Number(this.testJobForm.failAtStep);
-    }
-
-    this.administrationService
-      .enqueueJob({
-        name: this.testJobForm.name,
-        jobType: 'TEST_JOB',
-        input: inputPayload,
-        sandboxId: this.testJobForm.sandboxId || undefined,
-      })
-      .subscribe({
-        next: (res) => {
-          this.showTestJobModal.set(false);
-          this.toast.info(`Job '${res.job.name}' enqueued successfully.`);
-          this.loadJobs();
-        },
-        error: (err) => {
-          this.toast.error(err?.error?.error || 'Failed to enqueue test job.');
-        },
-      });
   }
 
   public cancelJob(job: BackgroundJob): void {

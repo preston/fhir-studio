@@ -55,6 +55,7 @@ export class AuthService {
         this.integrationEnabled.set(res.features?.catalogIntegration ?? false);
       }),
       catchError(() => {
+        this.hostingEnabled.set(false);
         this.integrationEnabled.set(false);
         this.isAuthenticatedState.set(false);
         this.userState.set(null);

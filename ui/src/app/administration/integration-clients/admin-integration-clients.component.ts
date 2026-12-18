@@ -167,7 +167,7 @@ export class AdminIntegrationClientsComponent implements OnInit {
   async rotate(client: IntegrationClient): Promise<void> {
     if (
       !confirm(
-        `Rotate the credential for ${client.name}? Existing connections will be revoked. Replace the credential in Skycapp, then reconnect each account.`,
+        `Rotate the credential for ${client.name}? Existing connections will be revoked. Replace the credential in the catalog platform, then reconnect each account.`,
       )
     )
       return;

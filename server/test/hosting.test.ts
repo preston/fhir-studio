@@ -12,7 +12,7 @@ import {
 } from '../src/authorization/permissions.js';
 import { zipSync, strToU8 } from 'fflate';
 import { capabilities, repositoryPath } from '../src/hosted/access.js';
-import { encrypt, decrypt } from '../src/hosted/github.js';
+import { encrypt, decrypt, isOwnedOrOrgInstallation } from '../src/hosted/github.js';
 import {
   extractArtifact,
   safeAssetPath,
@@ -20,7 +20,6 @@ import {
 } from '../src/hosted/filesystem.js';
 import { webhookSignature } from '../src/hosted/webhooks.js';
 import { configuredStaticDirectory, normalizeStaticDirectory, repositoryStaticDirectory } from '../src/hosted/source.js';
-import { templateFiles } from '../src/hosted/templates.js';
 import { verifyClientAssertionJwt } from '../src/smart-idp/crypto.js';
 import type { HostingConfig } from '../src/hosted/config.js';
 import { loadHostingConfig } from '../src/hosted/config.js';
@@ -186,6 +185,62 @@ test('stored GitHub credentials authenticate ciphertext and key', () => {
     }),
   );
 });
+test('installation visibility keeps the signed-in account and organizations', () => {
+  assert.equal(
+    isOwnedOrOrgInstallation(
+      { id: 1, target_type: 'User', account: { id: 100, login: 'owner' } },
+      '100',
+    ),
+    true,
+  );
+  assert.equal(
+    isOwnedOrOrgInstallation(
+      {
+        id: 2,
+        target_type: 'Organization',
+        account: { id: 9, login: 'hl7' },
+      },
+      '100',
+    ),
+    true,
+  );
+  assert.equal(
+    isOwnedOrOrgInstallation(
+      { id: 3, account: { id: 9, login: 'hl7', type: 'Organization' } },
+      '100',
+    ),
+    true,
+  );
+  assert.equal(
+    isOwnedOrOrgInstallation(
+      { id: 4, target_type: 'User', account: { id: 200, login: 'preston' } },
+      '100',
+    ),
+    false,
+  );
+  assert.equal(
+    isOwnedOrOrgInstallation(
+      { id: 5, target_type: 'User', account: { id: 100, login: '   ' } },
+      '100',
+    ),
+    false,
+  );
+  assert.equal(
+    isOwnedOrOrgInstallation(
+      { id: 6, account: { id: 100, login: 'owner' } },
+      '100',
+    ),
+    false,
+  );
+  assert.equal(
+    isOwnedOrOrgInstallation(
+      { id: 7, target_type: 'Bot', account: { id: 100, login: 'bot' } },
+      '100',
+    ),
+    false,
+  );
+  assert.equal(isOwnedOrOrgInstallation(null, '100'), false);
+});
 test('webhook verification authenticates raw bytes and rejects malformed signatures', () => {
   const bytes = Buffer.from('{"action":"completed"}');
   const signature = `sha256=${crypto.createHmac('sha256', 'secret').update(bytes).digest('hex')}`;
@@ -290,16 +345,6 @@ test('artifact extraction bounds actual bytes and entries and rejects duplicate 
     await rm(root, { recursive: true, force: true });
   }
 });
-test('application templates retain the public SMART runtime contract', () => {
-  for (const kind of ['javascript', 'react', 'angular']) {
-    const files = templateFiles(kind);
-    assert.ok(files.some((file) => file.path === 'package.json'));
-    assert.ok(
-      files.some((file) => file.content.includes('/_studio/config.json')),
-    );
-  }
-});
-
 test('static repository paths preserve legacy nested directories and accept an explicit repository root', () => {
   assert.equal(normalizeStaticDirectory('.'), '.');
   assert.equal(normalizeStaticDirectory(''), '.');

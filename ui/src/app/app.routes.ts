@@ -18,9 +18,7 @@ import { AdminAppointmentsComponent } from './administration/appointments/admin-
 import { AdminJobsComponent } from './administration/jobs/admin-jobs.component.js';
 import { AdminPurgeComponent } from './administration/purge/admin-purge.component.js';
 import { AdministrationImplementationGuidesComponent } from './administration/implementation-guides/administration-implementation-guides.component.js';
-import { ExampleApplicationComponent } from './example-application/example-application.component.js';
 import { DeveloperPersonalAccessTokensComponent } from './developer/developer-personal-access-tokens.component.js';
-import { CqlWithFhirExampleComponent } from './cql-with-fhir-example/cql-with-fhir-example.component.js';
 import { permissionGuard } from './core/guards/permission.guard.js';
 import { HostedApplicationsComponent } from './applications/hosted-applications.component.js';
 import { ConnectionsComponent } from './profile/connections.component.js';
@@ -52,10 +50,22 @@ export const routes: Routes = [
   { path: 'applications/hosted', redirectTo: 'deployment/github-repositories', pathMatch: 'full' },
   { path: 'profile/connections', component: ConnectionsComponent, canActivate: [permissionGuard('applications_deployment')] },
   { path: 'apps', redirectTo: 'applications', pathMatch: 'full' },
-  { path: 'example-application', component: ExampleApplicationComponent },
-  { path: 'example-application/launch', component: ExampleApplicationComponent },
-  { path: 'example-cql-with-fhir', component: CqlWithFhirExampleComponent },
-  { path: 'example-cql-with-fhir/launch', component: CqlWithFhirExampleComponent },
+  {
+    path: 'example-application',
+    loadComponent: () => import('./example-application/example-application.component.js').then((m) => m.ExampleApplicationComponent),
+  },
+  {
+    path: 'example-application/launch',
+    loadComponent: () => import('./example-application/example-application.component.js').then((m) => m.ExampleApplicationComponent),
+  },
+  {
+    path: 'example-cql-with-fhir',
+    loadComponent: () => import('./cql-with-fhir-example/cql-with-fhir-example.component.js').then((m) => m.CqlWithFhirExampleComponent),
+  },
+  {
+    path: 'example-cql-with-fhir/launch',
+    loadComponent: () => import('./cql-with-fhir-example/cql-with-fhir-example.component.js').then((m) => m.CqlWithFhirExampleComponent),
+  },
   { path: 'developer/personal-access-tokens', component: DeveloperPersonalAccessTokensComponent },
   { path: 'developer/api-tokens', redirectTo: 'developer/personal-access-tokens', pathMatch: 'full' },
   { path: 'scenarios', component: ScenariosManagerComponent },

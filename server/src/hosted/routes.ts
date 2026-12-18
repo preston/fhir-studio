@@ -31,8 +31,12 @@ import {
   repositoryForUser,
   tokenData,
   userToken,
+  userGitHubAuth,
   lockApplication,
   installationToken,
+  listUserInstallations,
+  assertUserInstallation,
+  assertRepositoryInUserInstallation,
 } from './github.js';
 import type { GitHubRepo } from './github.js';
 import {
@@ -42,7 +46,6 @@ import {
   normalizeStaticDirectory,
   repositoryStaticDirectory,
 } from './source.js';
-import { curatedTemplates } from './templates.js';
 import {
   provisionClients,
   queueImport,
@@ -106,6 +109,8 @@ export function createHostingRouter() {
     router.use(
       ['/api/github', '/api/hosted-applications', '/api/application-templates'],
       (_req, res) => {
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('Pragma', 'no-cache');
         res
           .status(503)
           .json({
@@ -117,6 +122,11 @@ export function createHostingRouter() {
   }
   const config = loadHostingConfig();
   const prisma = getPrisma();
+  router.use('/api/github', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
   router.use(
     ['/api/github', '/api/hosted-applications', '/api/application-templates'],
     async (req, res, next) => {
@@ -173,16 +183,20 @@ export function createHostingRouter() {
     const row = await prisma.gitHubConnection.findUnique({
       where: { userId: req.sessionAuth!.userId },
     });
-    let installations: unknown[] = [];
+    let installations: Awaited<ReturnType<typeof listUserInstallations>> = [];
     let status = row?.status || 'DISCONNECTED';
+    let login = row?.login;
     if (row?.status === 'CONNECTED')
       try {
-        installations = (
-          await github<{ installations: unknown[] }>(
-            await userToken(row.userId, cfg),
-            '/user/installations?per_page=100',
-          )
-        ).installations;
+        // Read the token and GitHub user id together so a reconnect cannot
+        // filter the new token with the previously linked account.
+        const auth = await userGitHubAuth(row.userId, cfg);
+        login = auth.login;
+        row.expiresAt = auth.expiresAt;
+        installations = await listUserInstallations(
+          auth.token,
+          auth.githubUserId,
+        );
       } catch (error) {
         status =
           error instanceof HostingError && error.status === 401
@@ -190,14 +204,18 @@ export function createHostingRouter() {
             : 'GITHUB_UNAVAILABLE';
       }
     res.json({
-      login: row?.login,
+      login,
       status,
       expiresAt: row?.expiresAt,
       installations,
-      installUrl: '/api/github/install?returnTo=/profile/connections',
+      ...(status === 'CONNECTED'
+        ? { installUrl: '/api/github/install?returnTo=/profile/connections' }
+        : {}),
     });
   });
   router.get('/api/github/connect', (req, res) => {
+    if (!cfg.appId || !cfg.clientId)
+      throw new HostingError(503, 'GitHub source hosting is not configured on this instance.');
     const state = crypto.randomBytes(32).toString('base64url');
     const verifier = crypto.randomBytes(32).toString('base64url');
     const returnTo =
@@ -238,14 +256,23 @@ export function createHostingRouter() {
   router.get('/api/github/callback', async (req, res) => {
     if (typeof req.cookies?.[cookie] !== 'string')
       throw new HostingError(400, 'GitHub connection expired. Start again.');
-    const state = decrypt<{
+    let state: {
       userId: string;
       state: string;
       verifier: string;
       returnTo: string;
       expires: number;
-    }>(req.cookies[cookie], cfg);
+    };
+    try {
+      state = decrypt(req.cookies[cookie], cfg);
+    } catch {
+      throw new HostingError(400, 'Invalid GitHub authorization callback.');
+    }
     res.clearCookie(cookie, cookieOptions);
+    if (req.query.error === 'access_denied') {
+      res.redirect(`${cfg.studioOrigin}${state.returnTo}?githubError=access_denied`);
+      return;
+    }
     if (
       state.userId !== req.sessionAuth!.userId ||
       state.state !== req.query.state ||
@@ -289,9 +316,31 @@ export function createHostingRouter() {
       });
     });
     await audit(null, state.userId, 'GITHUB_CONNECTED');
+    const offerInstallation =
+      state.returnTo === '/profile/connections' ||
+      state.returnTo === '/deployment/github-repositories' ||
+      state.returnTo === '/applications/hosted';
+    if (offerInstallation) {
+      try {
+        const installations = await listUserInstallations(
+          tokens.access_token,
+          String(identity.id),
+        );
+        if (!installations.some((item) => !item.suspended_at)) {
+          res.redirect(
+            `${cfg.studioOrigin}/api/github/install?returnTo=${encodeURIComponent(state.returnTo)}`,
+          );
+          return;
+        }
+      } catch {
+        /* Keep the saved connection when installation lookup is temporarily unavailable. */
+      }
+    }
     res.redirect(`${cfg.studioOrigin}${state.returnTo}`);
   });
   router.get('/api/github/install', (req, res) => {
+    if (!cfg.appId || !cfg.slug)
+      throw new HostingError(503, 'GitHub source hosting is not configured on this instance.');
     const returnTo =
       req.query.returnTo === '/deployment/github-repositories' ||
       req.query.returnTo === '/applications/hosted'
@@ -329,18 +378,28 @@ export function createHostingRouter() {
         /* An unverified setup URL never grants repository access. */
       }
     }
-    const installations = await github<{
-      installations: Array<{ id: number }>;
-    }>(
-      await userToken(req.sessionAuth!.userId, cfg),
-      '/user/installations?per_page=100',
-    );
-    const installed = installations.installations.find(
-      (item) => String(item.id) === req.query.installation_id,
-    );
-    res.redirect(
-      `${cfg.studioOrigin}${returnTo}${returnTo === '/deployment/github-repositories' ? (installed ? `?installation=${installed.id}` : '?githubSetup=pending') : ''}`,
-    );
+    try {
+      const auth = await userGitHubAuth(req.sessionAuth!.userId, cfg);
+      const installations = await listUserInstallations(
+        auth.token,
+        auth.githubUserId,
+      );
+      const installed = installations.find(
+        (item) => String(item.id) === req.query.installation_id,
+      );
+      const pending = !installed;
+      res.redirect(
+        `${cfg.studioOrigin}${returnTo}${pending ? '?githubSetup=pending' : returnTo === '/deployment/github-repositories' ? `?installation=${installed.id}` : ''}`,
+      );
+    } catch (error) {
+      if (error instanceof HostingError && error.status === 401) {
+        res.redirect(
+          `${cfg.studioOrigin}/api/github/connect?returnTo=${encodeURIComponent(returnTo)}`,
+        );
+        return;
+      }
+      res.redirect(`${cfg.studioOrigin}${returnTo}?githubSetup=pending`);
+    }
   });
   router.delete('/api/github/connection', async (req, res) => {
     const row = await prisma.$transaction(async (tx) => {
@@ -381,8 +440,10 @@ export function createHostingRouter() {
     const installation = String(req.query.installation || '');
     if (!/^\d+$/.test(installation))
       throw new HostingError(400, 'Select an installation.');
+    const auth = await userGitHubAuth(req.sessionAuth!.userId, cfg);
+    await assertUserInstallation(auth.token, auth.githubUserId, installation);
     const result = await github<{ repositories: GitHubRepo[] }>(
-      await userToken(req.sessionAuth!.userId, cfg),
+      auth.token,
       `/user/installations/${installation}/repositories?per_page=100&page=${Math.max(1, Number(req.query.page) || 1)}`,
     );
     res.json(result);
@@ -409,14 +470,6 @@ export function createHostingRouter() {
       { name, private: body.private !== false, auto_init: true },
     );
     res.status(201).json(repo);
-  });
-  router.get('/api/github/build-defaults', (_req, res) => {
-    res
-      .status(410)
-      .json({
-        error:
-          'Studio deploys committed static assets. Specify a staticDirectory; build commands and runtimes are not used.',
-      });
   });
   const include = {
     collaborators: {
@@ -505,7 +558,7 @@ export function createHostingRouter() {
         scope: true,
       },
     });
-    res.json({ curated: curatedTemplates, community: apps });
+    res.json({ community: apps });
   });
   router.post('/api/hosted-applications', async (req, res) => {
     const body = req.body as Body;
@@ -519,34 +572,18 @@ export function createHostingRouter() {
     const installationId = text(body, 'installationId');
     if (!/^\d+$/.test(repositoryId) || !/^\d+$/.test(installationId))
       throw new HostingError(400, 'Select a repository and installation.');
-    if (text(body, 'starter'))
-      throw new HostingError(
-        410,
-        'Choose an existing repository containing ready-to-serve static assets.',
-      );
-    const { token, repo } = await repositoryForUser(userId, repositoryId, cfg);
-    let installed = false;
-    for (let page = 1; page <= 100; page++) {
-      const result = await github<{ repositories: GitHubRepo[] }>(
-        token,
-        `/user/installations/${installationId}/repositories?per_page=100&page=${page}`,
-      );
-      if (
-        result.repositories.some(
-          (repository) => String(repository.id) === repositoryId,
-        )
-      ) {
-        installed = true;
-        break;
-      }
-      if (result.repositories.length < 100) break;
-    }
-    if (!installed)
-      throw new HostingError(
-        403,
-        'Add this repository to the Studio GitHub App installation first.',
-        'repository-access',
-      );
+    const { repo, token, githubUserId } = await repositoryForUser(
+      userId,
+      repositoryId,
+      cfg,
+    );
+    await assertRepositoryInUserInstallation(
+      token,
+      githubUserId,
+      installationId,
+      repositoryId,
+    );
+    await installationToken(installationId, repositoryId, cfg);
     const staticDirectory = normalizeStaticDirectory(
       body.staticDirectory === undefined
         ? [text(body, 'projectDirectory'), text(body, 'outputDirectory', '.')]
@@ -669,11 +706,6 @@ export function createHostingRouter() {
       'develop',
     );
     const body = req.body as Body;
-    if (body.preview === true)
-      throw new HostingError(
-        410,
-        'Save source changes separately, then deploy the static assets from committed static files.',
-      );
     const { token, base } = await repositoryForUser(
       userId,
       app.repositoryId,
@@ -715,15 +747,6 @@ export function createHostingRouter() {
     });
     res.json({ created: true });
   });
-  router.post('/api/hosted-applications/:id/workflow', async (req, res) => {
-    await applicationAccess(req, String(req.params.id), 'publish');
-    res
-      .status(410)
-      .json({
-        error:
-          'Managed build workflows are no longer used. Deploy the committed static assets directory instead.',
-      });
-  });
   router.post('/api/hosted-applications/:id/repository', async (req, res) => {
     const { app, userId } = await applicationAccess(
       req,
@@ -735,7 +758,17 @@ export function createHostingRouter() {
     const installationId = text(body, 'installationId');
     if (!/^\d+$/.test(repositoryId) || !/^\d+$/.test(installationId))
       throw new HostingError(400, 'Invalid repository or installation ID.');
-    const { repo } = await repositoryForUser(userId, repositoryId, cfg);
+    const { repo, token, githubUserId } = await repositoryForUser(
+      userId,
+      repositoryId,
+      cfg,
+    );
+    await assertRepositoryInUserInstallation(
+      token,
+      githubUserId,
+      installationId,
+      repositoryId,
+    );
     await installationToken(installationId, repositoryId, cfg);
     await prisma.$transaction(async (tx) => {
       await lockApplication(tx, app.id);

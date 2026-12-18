@@ -19,9 +19,6 @@ import { createApplicationsRouter } from './applications/routes.js';
 import { createScenariosRouter } from './scenarios/routes.js';
 import { createPersonasRouter } from './personas/routes.js';
 import { createHooksRouter } from './hooks/routes.js';
-import { createBulkExportRouter } from './bulk-export/routes.js';
-import { createSubscriptionsRouter } from './subscriptions/routes.js';
-import { SubscriptionHub } from './subscriptions/hub.js';
 import { createAdministrationRouter } from './administration/routes.js';
 import { createImplementationGuidesRouter } from './implementation-guides/routes.js';
 import { createJobsRouter } from './jobs/routes.js';
@@ -32,6 +29,7 @@ import { browserSecurity, controlPlaneAuthentication } from './authentication/br
 import { createHostingRouter, hostingErrorHandler } from './hosted/routes.js';
 import { createGitHubWebhookRouter } from './hosted/webhooks.js';
 import { isHostingEnabled } from './env.js';
+import { loadStudioOrigin } from './hosted/config.js';
 import { PublicRequestError } from './http/public-request.js';
 import { jsonBodyParser } from './http/json-body.js';
 
@@ -91,8 +89,6 @@ app.use(createApplicationsRouter());
 app.use(createScenariosRouter());
 app.use(createPersonasRouter());
 app.use(createHooksRouter());
-app.use(createBulkExportRouter());
-app.use(createSubscriptionsRouter());
 app.use(createAdministrationRouter());
 app.use(createImplementationGuidesRouter());
 app.use(createJobsRouter());
@@ -116,8 +112,7 @@ app.use((err: unknown, req: express.Request, res: express.Response, next: expres
 });
 
 export const server = app.listen(port, () => {
-  console.log(`FHIR Studio Server listening on http://localhost:${port}`);
-  SubscriptionHub.getInstance().init(server, oidcConfig);
+  console.log(`FHIR Studio Server listening on port ${port} (UI origin ${loadStudioOrigin()})`);
 });
 
 let isShuttingDown = false;
@@ -127,7 +122,6 @@ export async function shutdown(signal?: string): Promise<void> {
   if (signal) {
     console.log(`\nReceived ${signal}, shutting down gracefully...`);
   }
-  SubscriptionHub.getInstance().close();
   await new Promise<void>((resolve) => {
     server.close(() => resolve());
     setTimeout(resolve, 500).unref();

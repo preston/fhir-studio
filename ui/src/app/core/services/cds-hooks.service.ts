@@ -3,7 +3,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import type { CdsHookFeedbackPayload, CdsHookCard, CdsHookSystemAction, CdsServiceDefinition } from '@fhir-studio/core';
+import type { CdsHookCard, CdsHookSystemAction, CdsServiceDefinition } from '@fhir-studio/core';
 
 export interface CdsEndpoint {
   id: string;
@@ -27,22 +27,6 @@ export class CdsHooksService {
     );
   }
 
-  public registerEndpoint(
-    sandboxId: string,
-    data: { name: string; url: string },
-  ): Observable<{ endpoint: CdsEndpoint }> {
-    return this.http.post<{ endpoint: CdsEndpoint }>(
-      `/api/sandboxes/${sandboxId}/cds-services`,
-      data,
-    );
-  }
-
-  public deleteEndpoint(sandboxId: string, id: string): Observable<{ message: string }> {
-    return this.http.delete<{ message: string }>(
-      `/api/sandboxes/${sandboxId}/cds-services/${id}`,
-    );
-  }
-
   public invokeHookProxy(
     sandboxId: string,
     payload: {
@@ -60,14 +44,4 @@ export class CdsHooksService {
     );
   }
 
-  public submitFeedback(
-    sandboxId: string,
-    feedbackUrl: string,
-    feedback: CdsHookFeedbackPayload,
-  ): Observable<{ status: string }> {
-    return this.http.post<{ status: string }>(
-      `/api/sandboxes/${sandboxId}/cds-services/feedback`,
-      { feedbackUrl, feedback },
-    );
-  }
 }

@@ -5,6 +5,7 @@
 .github
 .gitignore
 .data/
+data/
 .cursor
 **/.vscode
 .DS_Store
@@ -29,6 +30,8 @@ ui/tmp
 **/*.pdf
 doc/
 private/
+**/private/
+ui/public/configuration.js
 
 # Community applications are packaged separately and never ship in Studio images.
 apps/
@@ -37,8 +40,12 @@ apps/
 docker/
 
 # Dev/test tooling not copied by either Dockerfile
+**/test/
 **/test-results/
 **/*.spec.ts
+.drone.yml
+docker-compose*.yml
+scripts/
 
 # Docker metadata (Dockerfile path is passed via -f, not from context)
 .dockerignore

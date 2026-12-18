@@ -101,7 +101,7 @@ export function loadSsoConfig(): OidcBffConfig {
     sessionAbsoluteHours: positiveHours('FHIR_STUDIO_SERVER_SESSION_ABSOLUTE_HOURS', 12),
     databaseUrl,
     rolesClaim: process.env.FHIR_STUDIO_SERVER_SSO_ROLES_CLAIM?.trim() || 'roles',
-    bootstrapAdminEmails: csv('FHIR_STUDIO_SERVER_BOOTSTRAP_ADMIN_EMAILS', 'administrator@localhost'),
+    bootstrapAdminEmails: csv('FHIR_STUDIO_SERVER_BOOTSTRAP_ADMIN_EMAILS'),
     apiTokenPepper,
     nodeEnv,
   };

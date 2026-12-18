@@ -20,6 +20,7 @@ export interface AdministrationMetrics {
   summary: {
     totalSandboxes: number;
     r4Sandboxes: number;
+    r4bSandboxes: number;
     r5Sandboxes: number;
     openSandboxes: number;
     securedSandboxes: number;

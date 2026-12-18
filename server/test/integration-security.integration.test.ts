@@ -38,7 +38,7 @@ let root: string; let server: Server; let origin: string;
 let client: { id: string; client_secret: string };
 let ownerToken: { access_token: string; refresh_token: string };
 let applicationId: string; let operationId: string;
-const callback = 'https://skycapp.example.test/settings/fhir-studio/callback';
+const callback = 'https://catalog.example.test/settings/fhir-studio/callback';
 
 before(async () => {
   assert.ok(new URL(databaseUrl).pathname.includes('integration'), 'Use the disposable integration test database.');
@@ -150,7 +150,7 @@ function deploymentBody() {
 test('separates browser-only administration and consent from integration bearer authority', async () => {
   assert.equal((await request('/api/admin/integration-clients')).status, 401);
   assert.equal((await request('/api/admin/integration-clients', { user: ids.owner })).status, 403);
-  client = await createClient('Skycapp integration test');
+  client = await createClient('Catalog integration test');
   const capabilities = await (await request('/api/integration/v1/capabilities')).json() as { api_version: number; hosting_available: boolean };
   assert.equal(capabilities.api_version, 1); assert.equal(capabilities.hosting_available, true);
   ownerToken = await grant();
@@ -272,7 +272,7 @@ test('configuration deployments reuse validated content at quota and immediately
 test('reducing the registered client scopes immediately restricts existing grants and refreshes', async () => {
   const delegated = await grant();
   const scopes = integrationScopes.filter(scope => scope !== 'projects:create' && scope !== 'applications:publish');
-  const settings = { name: 'Skycapp integration test', redirect_uris: [callback], scopes, enabled: true };
+  const settings = { name: 'Catalog integration test', redirect_uris: [callback], scopes, enabled: true };
   assert.equal((await request(`/api/admin/integration-clients/${client.id}`, { method: 'PATCH', user: ids.admin, body: settings })).status, 200);
   try {
     assert.equal((await request('/api/integration/v1/account', { token: delegated.access_token })).status, 200);

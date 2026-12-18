@@ -108,19 +108,26 @@ export class RegistryImporterComponent implements OnInit {
     }
   }
 
+  private searchId = 0;
+
   public searchRegistry(): void {
     const q = this.searchQuery().trim();
     if (!q) return;
 
+    const searchId = ++this.searchId;
     this.isSearching.set(true);
     this.errorMessage.set(null);
+    this.searchResults.set([]);
 
     this.igService.searchRegistry(q).subscribe({
       next: (res) => {
+        if (searchId !== this.searchId) return;
         this.searchResults.set(res.results || []);
         this.isSearching.set(false);
       },
       error: (err) => {
+        if (searchId !== this.searchId) return;
+        this.searchResults.set([]);
         this.errorMessage.set(err?.error?.error || 'Failed to search registry.');
         this.isSearching.set(false);
       },

@@ -28,6 +28,7 @@ export class PersonasManagerComponent implements OnInit {
   public readonly editingPersonaId = signal<string | null>(null);
   public readonly saving = signal<boolean>(false);
   public personaForm = this.emptyPersonaForm();
+  private loadId = 0;
 
   constructor() {
     effect(() => {
@@ -36,6 +37,11 @@ export class PersonasManagerComponent implements OnInit {
         this.closePersonaModal();
         if (active) {
           this.loadPersonas(active.sandboxId);
+        } else {
+          this.loadId += 1;
+          this.personas.set([]);
+          this.loading.set(false);
+          this.errorMessage.set(null);
         }
       });
     });
@@ -51,14 +57,18 @@ export class PersonasManagerComponent implements OnInit {
     const targetId = sandboxId || this.sandboxService.activeSandbox()?.sandboxId;
     if (!targetId) return;
 
+    const loadId = ++this.loadId;
     this.loading.set(true);
     this.personasService.getPersonas(targetId).subscribe({
       next: (res) => {
+        if (loadId !== this.loadId) return;
         this.personas.set(res?.personas || []);
         this.errorMessage.set(null);
         this.loading.set(false);
       },
       error: (err) => {
+        if (loadId !== this.loadId) return;
+        this.personas.set([]);
         this.errorMessage.set(err?.error?.error || 'Failed to load personas.');
         this.loading.set(false);
       },

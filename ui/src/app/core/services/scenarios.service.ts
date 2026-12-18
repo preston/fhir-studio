@@ -75,6 +75,7 @@ export class ScenariosService {
       clientId?: string;
       scope?: string;
       fhirContext?: unknown;
+      needPatientBanner?: boolean;
     },
   ): Observable<SmartLaunchContextResponse> {
     return this.http.post<SmartLaunchContextResponse>(

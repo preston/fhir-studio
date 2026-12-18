@@ -29,6 +29,9 @@ import {
 import {
   github,
   userToken,
+  userGitHubAuth,
+  listUserInstallations,
+  assertUserInstallation,
   lockApplication,
   repositoryForUser,
   type GitHubRepo,
@@ -566,7 +569,8 @@ export async function createEditableProject(
         throw new HostingError(409, "Application state changed.");
     }
   }
-  const token = await userToken(grant.userId, config);
+  const auth = await userGitHubAuth(grant.userId, config);
+  const token = auth.token;
   const source = body.source_project;
   const destination = body.repository;
   if (
@@ -589,15 +593,12 @@ export async function createEditableProject(
     : null;
   const selectedInstallation =
     destination.installation_id || destination.installationId || "";
-  const installations = await github<{
-    installations: Array<{
-      id: number;
-      account: { login: string };
-      suspended_at: string | null;
-    }>;
-  }>(token, "/user/installations?per_page=100");
+  const installations = await listUserInstallations(
+    token,
+    auth.githubUserId,
+  );
   if (
-    !installations.installations.some(
+    !installations.some(
       (i) =>
         String(i.id) === selectedInstallation &&
         i.account.login.toLowerCase() === destination.owner.toLowerCase() &&
@@ -792,6 +793,12 @@ export async function createEditableProject(
   await ctx.updateProgress(
     65,
     "Verifying repository access for static deployment",
+  );
+  await assertUserInstallation(
+    target.token,
+    target.githubUserId,
+    app.installationId,
+    { requireActive: true },
   );
   // Organization approval for the copied repository may require a resumable retry.
   let installed = false;

@@ -75,39 +75,6 @@ export interface FhirTypeCount {
   count: number;
 }
 
-export interface SubscriptionTopicDefinition {
-  id: string;
-  url: string;
-  title: string;
-  status: 'draft' | 'active' | 'retired';
-  resourceTrigger?: {
-    description?: string;
-    resource: string;
-    supportedInteraction?: Array<'create' | 'update' | 'delete'>;
-    queryCriteria?: {
-      previous?: string;
-      resultForCreate?: 'test-passes' | 'always';
-      current?: string;
-      resultForDelete?: 'test-passes' | 'always';
-      requireBoth?: boolean;
-    };
-  };
-}
-
-export interface SubscriptionNotificationEvent {
-  subscriptionId: string;
-  topic: string;
-  status: 'requested' | 'active' | 'error' | 'off';
-  type: 'handshake' | 'heartbeat' | 'event-notification' | 'query-status';
-  eventsSinceSubscriptionStart: number;
-  timestamp: string;
-  focusResource?: {
-    resourceType: string;
-    id: string;
-    versionId?: string;
-  };
-}
-
 export interface FhirCapabilityStatementInteraction {
   code: string;
   documentation?: string;

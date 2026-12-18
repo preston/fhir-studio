@@ -22,8 +22,6 @@ node "FHIR Studio Server (Express / Node.js ESM)" as ServerTier {
   [FHIR Gateway & Proxy\n(Scope & Partition Enforcement)] as FhirGateway
   [CDS Hooks 2.0 Engine\n(Service Dispatch & Testing)] as CdsEngine
   [Job Enqueue API\n(Admin / Sandbox Jobs)] as JobEnqueue
-  [Bulk Export Orchestration\n(Enqueue $export Jobs)] as BulkExport
-  [Subscription Hub\n(WebSocket & Webhooks)] as SubHub
   [Sandbox & App Manager\n(Personas, Scenarios, IAM)] as CoreServices
 }
 
@@ -64,10 +62,8 @@ FhirGateway --> HapiR4B : Reverse Proxy + Tenant Header\n(Port 8084)
 FhirGateway --> HapiR5 : Reverse Proxy + Tenant Header\n(Port 8085)
 
 CdsEngine --> CdsService : HTTP POST (Hook Context)
-SubHub --> SmartApp : WebSocket / Webhook Notifications
 
 JobEnqueue --> AppDb : Insert queued jobs
-BulkExport --> AppDb : Insert queued jobs
 ServerTier --> AppDb : Prisma ORM (Port 5433)
 
 JobConsumer --> AppDb : Claim / lease / complete jobs\n(no Server↔Worker HTTP)

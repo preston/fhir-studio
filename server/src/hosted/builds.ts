@@ -15,7 +15,7 @@ import {
   repositoryForUser,
   lockApplication,
 } from './github.js';
-import type { GitHubRun, GitHubRepo } from './github.js';
+import type { GitHubRepo } from './github.js';
 import { appOrigin, loadHostingConfig } from './config.js';
 import type { HostingConfig } from './config.js';
 import { HostingError, assertCurrentCapability } from './access.js';
@@ -302,40 +302,6 @@ export async function queueImport(build: HostedBuild): Promise<void> {
     });
   });
 }
-/** Kept as a compatibility boundary for stale jobs; workflow events never select content. */
-export async function reconcileRun(
-  _app: HostedApplication,
-  _runId: string,
-  _config: HostingConfig,
-): Promise<void> {
-  return;
-}
-
-export async function queueReconciliation(
-  _applicationId: string,
-  _runId: string,
-): Promise<void> {
-  return;
-}
-
-export async function reconcileJob(
-  _ctx: JobExecutionContext,
-): Promise<Record<string, unknown>> {
-  return {
-    ignored: true,
-    reason: 'Deploy a new deployment from committed static files.',
-  };
-}
-
-/** Legacy workflow events cannot publish deployments. */
-export async function publisherForRun(
-  _app: HostedApplication,
-  _run: GitHubRun,
-  _config: HostingConfig,
-): Promise<boolean> {
-  return false;
-}
-
 async function assertRepositoryDeploymentAuthority(
   db: Prisma.TransactionClient,
   app: HostedApplication,

@@ -10,7 +10,7 @@
             </p>
           }
           @if (auth.isInitialized() && !auth.isAuthenticated()) {
-            <p>Sign in with the FHIR Studio account connected in Skycapp.</p>
+            <p>Sign in with the FHIR Studio account connected in the catalog platform.</p>
             <a
               id="integration-handoff-login"
               class="btn btn-primary"
@@ -28,9 +28,9 @@
             </p>
             @if (accountMismatch()) {
               <p>
-                Use the same Studio account linked in Skycapp. Connecting a
-                different account in Skycapp requires explicitly replacing the
-                connection.
+                Use the same Studio account linked in the catalog platform.
+                Connecting a different account in the catalog platform requires
+                explicitly replacing the connection.
               </p>
               <a
                 id="integration-handoff-switch-account"

@@ -12,6 +12,30 @@ import { routeParam } from '../http/routeParam.js';
 import { HostingError, sandboxAccess } from '../hosted/access.js';
 import { prefetchPath } from '../fhir-gateway/path.js';
 import { PublicRequestError, publicHttpUrl, requestPublicJson } from '../http/public-request.js';
+import { loadStudioOrigin } from '../hosted/config.js';
+
+const MAX_SMART_LAUNCHES_PER_PROXY = 10;
+
+/** A card link may launch only the registered app URL, not the same path on another host. */
+function launchTargetsMatch(launchUri: string, link: URL, studioOrigin: string): boolean {
+  try {
+    const registered = new URL(launchUri, studioOrigin);
+    return registered.origin === link.origin
+      && registered.pathname === link.pathname
+      && registered.search === link.search;
+  } catch {
+    return false;
+  }
+}
+
+function safeCardLinkUrl(value: string, studioOrigin: string): URL | null {
+  try {
+    const url = new URL(value, studioOrigin);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url : null;
+  } catch {
+    return null;
+  }
+}
 
 export function createHooksRouter(options: { requestJson?: typeof requestPublicJson } = {}): Router {
   const router = express.Router();
@@ -104,7 +128,6 @@ export function createHooksRouter(options: { requestJson?: typeof requestPublicJ
 
   // 4. POST /api/sandboxes/:sandboxId/cds-services/proxy (Invoke CDS Hook & Resolve Prefetch)
   router.post('/api/sandboxes/:sandboxId/cds-services/proxy', async (req: Request, res: Response): Promise<void> => {
-    const sandboxId = routeParam(req.params.sandboxId);
     const { serviceUrl: requestedServiceUrl, hook = 'patient-view', hookInstance, context = {}, prefetch = {}, prefetchTemplates } = req.body;
 
     if (!requestedServiceUrl) {
@@ -113,16 +136,18 @@ export function createHooksRouter(options: { requestJson?: typeof requestPublicJ
     }
     const targetUrl = serviceUrl(requestedServiceUrl);
 
-    const sandbox = await prisma.sandbox.findUnique({ where: { id: String(res.locals.sandboxRowId) } });
+    const sandbox = await prisma.sandbox.findUnique({
+      where: { id: String(res.locals.sandboxRowId) },
+      include: { collaborators: { select: { userId: true, role: true } } },
+    });
     if (!sandbox || !isFhirReleaseEnabled(sandbox.fhirVersion)) {
       res.status(404).json({ error: 'Sandbox not found.' });
       return;
     }
 
-    const host = req.get('host') || 'localhost:3000';
-    const protocol = req.protocol || 'http';
+    const studioOrigin = loadStudioOrigin();
     const versionPath = sandbox.fhirVersion.toLowerCase();
-    const fhirServer = `${protocol}://${host}/api/sandboxes/${sandboxId}/fhir/${versionPath}`;
+    const fhirServer = `${studioOrigin}/api/sandboxes/${sandbox.sandboxId}/fhir/${versionPath}`;
     const hapiBaseUrl = hapiClient.getHapiBaseUrl(sandbox.fhirVersion);
     const tenantUrl = `${hapiBaseUrl}/${sandbox.sandboxId}`;
 
@@ -178,27 +203,73 @@ export function createHooksRouter(options: { requestJson?: typeof requestPublicJ
       const responseData = response && typeof response === 'object' ? response as Record<string, unknown> : {};
       const cards = Array.isArray(responseData.cards) ? responseData.cards as CdsHookCard[] : [];
 
+      const hasSmartLink = cards.some((card) =>
+        Array.isArray(card.links) && card.links.some((link) => link.type === 'smart' && link.url),
+      );
+      const applications = hasSmartLink
+        ? await prisma.application.findMany({
+            where: {
+              OR: [
+                { sandboxId: sandbox.id },
+                { isSample: true },
+                {
+                  hostedApplicationId: {
+                    in: (await prisma.hostedSandbox.findMany({
+                      where: { sandboxId: sandbox.id },
+                      select: { applicationId: true },
+                    })).map((item) => item.applicationId),
+                  },
+                  hostedChannel: 'published',
+                  hostedApplication: { deletedAt: null, suspended: false },
+                },
+              ],
+            },
+          })
+        : [];
+
+      const collaborator = sandbox.collaborators.find((item) => item.userId === req.sessionAuth?.userId);
+      const canMintLaunch = !!req.sessionAuth && (
+        sandbox.createdByUserId === req.sessionAuth.userId
+        || !!req.effectivePermissions?.global_manage
+        || (!!collaborator && collaborator.role !== 'READ_ONLY')
+      );
+      let mintedLaunches = 0;
+
       // Transform SMART launch links if cards have link.type === 'smart'
       for (const card of cards) {
         if (Array.isArray(card.links)) {
+          card.links = card.links.filter((link) => {
+            if (!link.url) return link.type !== 'smart' && link.type !== 'absolute';
+            const urlObj = safeCardLinkUrl(link.url, studioOrigin);
+            if (!urlObj) return false;
+            link.url = urlObj.toString();
+            return true;
+          });
           for (const link of card.links) {
             if (link.type === 'smart' && link.url) {
+              const urlObj = safeCardLinkUrl(link.url, studioOrigin);
+              if (!urlObj) continue;
+              const application = applications.find((item) => launchTargetsMatch(item.launchUri, urlObj, studioOrigin));
+              if (!application || !canMintLaunch || mintedLaunches >= MAX_SMART_LAUNCHES_PER_PROXY) continue;
               const launchId = uuidv4();
+              const redirectUris = Array.isArray(application.redirectUris)
+                ? application.redirectUris.filter((item): item is string => typeof item === 'string')
+                : [];
               await prisma.smartAuthSession.create({
                 data: {
-                  sandboxId,
+                  sandboxId: sandbox.sandboxId,
                   sandboxRowId: sandbox.id,
-                  clientId: 'smart-card-launch',
+                  clientId: application.clientId,
                   launchId,
                   patientFhirId: context.patientId || null,
                   encounterFhirId: context.encounterId || null,
                   fhirVersion: sandbox.fhirVersion,
-                  redirectUri: '',
-                  scope: 'launch launch/patient patient/*.rs openid profile fhirUser',
+                  redirectUri: redirectUris[0] || '',
+                  scope: application.scope,
                   codeExpiresAt: new Date(Date.now() + 15 * 60 * 1000),
                 },
               });
-              const urlObj = new URL(link.url, 'http://localhost');
+              mintedLaunches += 1;
               urlObj.searchParams.set('iss', fhirServer);
               urlObj.searchParams.set('launch', launchId);
               link.url = urlObj.toString();
@@ -216,7 +287,7 @@ export function createHooksRouter(options: { requestJson?: typeof requestPublicJ
       res.status(502).json({
         cards: [
           {
-            summary: `Error invoking CDS service: ${err.message}`,
+            summary: 'CDS service could not be invoked.',
             indicator: 'warning',
             source: { label: 'FHIR Studio CDS Gateway' },
           },
@@ -243,8 +314,8 @@ export function createHooksRouter(options: { requestJson?: typeof requestPublicJ
       });
       res.status(200).json({ status: 'feedback_recorded' });
     } catch (err: any) {
-      console.warn(`Feedback submission to ${feedbackUrl} failed:`, err.message);
-      res.status(200).json({ status: 'feedback_forwarding_failed', detail: err.message });
+      console.warn('CDS feedback forwarding failed:', err.message);
+      res.status(502).json({ error: 'CDS feedback could not be forwarded.' });
     }
   });
 

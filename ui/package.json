@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "ng": "ng",
-    "start": "if [ -f .env ]; then set -a && . ./.env && set +a; fi && envsubst < public/configuration.template.js > public/configuration.js && ng serve",
+    "start": "if [ -f .env ]; then set -a && . ./.env && set +a; fi && envsubst '$FHIR_STUDIO_SERVER_PUBLIC_API_BASE_URL' < public/configuration.template.js > public/configuration.js && ng serve",
     "build": "ng build",
     "typecheck": "tsc --noEmit",
-    "watch": "if [ -f .env ]; then set -a && . ./.env && set +a; fi && envsubst < public/configuration.template.js > public/configuration.js && ng build --watch --configuration development",
+    "watch": "if [ -f .env ]; then set -a && . ./.env && set +a; fi && envsubst '$FHIR_STUDIO_SERVER_PUBLIC_API_BASE_URL' < public/configuration.template.js > public/configuration.js && ng build --watch --configuration development",
     "test": "ng test",
     "test:hosting": "node --test test/hosted-editor.test.mjs"
   },

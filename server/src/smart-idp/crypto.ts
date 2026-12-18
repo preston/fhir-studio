@@ -70,19 +70,16 @@ export function generateRandomToken(bytes = 32): string {
   return crypto.randomBytes(bytes).toString('base64url');
 }
 
-export function generateIdToken(
-  claims: {
-    iss: string;
-    sub: string;
-    aud: string;
-    fhirUser?: string;
-    name?: string;
-    email?: string;
-    profile?: string;
-    [key: string]: unknown;
-  },
-  _secret: string,
-): string {
+export function generateIdToken(claims: {
+  iss: string;
+  sub: string;
+  aud: string;
+  fhirUser?: string;
+  name?: string;
+  email?: string;
+  profile?: string;
+  [key: string]: unknown;
+}): string {
   const { privateKey, keyId } = initializeSmartSigning();
   const header = {
     alg: 'RS256',

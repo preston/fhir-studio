@@ -1,5 +1,5 @@
 import { Component, inject, signal, OnInit } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import type { GitHubConnectionStatus } from '@fhir-studio/core';
 import { ConnectedApplicationsComponent } from './connected-applications.component.js';
@@ -63,23 +63,51 @@ import { HostingService } from '../core/services/hosting.service.js';
               <li class="list-group-item">
                 {{ installation.account.login }} ·
                 {{
+                  installation.targetType === 'Organization'
+                    ? 'Organization'
+                    : 'Personal'
+                }}
+                ·
+                {{
                   installation.suspended_at
                     ? 'Installation suspended'
                     : 'Installation available'
                 }}
                 <a
                   class="ms-2"
-                  [href]="
-                    'https://github.com/settings/installations/' +
-                    installation.id
-                  "
+                  [href]="installation.configureUrl"
                   target="_blank"
                   rel="noopener"
-                  >Configure</a
+                  >{{
+                    installation.targetType === 'Organization'
+                      ? 'Configure (organization admin)'
+                      : 'Configure'
+                  }}</a
                 >
               </li>
             }
           </ul>
+          @if (setupPending()) {
+            <p class="alert alert-warning mt-3 mb-0">
+              Repository access is awaiting organization approval. Complete
+              approval on GitHub, then refresh this page.
+            </p>
+          } @else if (
+            connection.status === 'CONNECTED' &&
+            !(connection.installations || []).length
+          ) {
+            <p class="alert alert-info mt-3 mb-0">
+              GitHub is connected, but Studio does not have access to any of
+              your repositories yet. Use Manage repository access to choose
+              repositories.
+            </p>
+          }
+          @if (accessDenied()) {
+            <p class="alert alert-warning mt-3 mb-0">
+              GitHub authorization was cancelled. Connect GitHub again when you
+              are ready.
+            </p>
+          }
           <h5 class="mt-3">Affected applications</h5>
           @for (app of apps(); track app.id) {
             <p class="mb-1">
@@ -111,7 +139,12 @@ export class ConnectionsComponent implements OnInit {
   >([]);
   readonly error = signal('');
   readonly busy = signal(false);
+  readonly setupPending = signal(false);
+  readonly accessDenied = signal(false);
+  private readonly route = inject(ActivatedRoute);
   ngOnInit(): void {
+    this.setupPending.set(this.route.snapshot.queryParamMap.get('githubSetup') === 'pending');
+    this.accessDenied.set(this.route.snapshot.queryParamMap.get('githubError') === 'access_denied');
     void this.load();
   }
   async load(): Promise<void> {

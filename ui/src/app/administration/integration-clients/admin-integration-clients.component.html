@@ -15,7 +15,7 @@
     </button>
   </div>
   <p>
-    Register Skycapp's exact callback URI and permitted catalog operations.
+    Register the catalog platform's exact callback URI and permitted catalog operations.
     These credentials are separate from SMART application registrations.
   </p>
   @if (error()) {
@@ -37,8 +37,8 @@
     <div class="alert alert-warning" id="integration-client-secret">
       <h3 class="h5">Copy the client credential now</h3>
       <p>
-        This credential is shown only once. Save it in Skycapp's approved FHIR
-        Studio instance configuration.
+        This credential is shown only once. Save it in the catalog platform's
+        approved FHIR Studio instance configuration.
       </p>
       <p>
         Client ID: <code>{{ secretClientId() }}</code>
@@ -133,8 +133,8 @@
             (ngModelChange)="update('redirect_uris', $event)"
           ></textarea>
           <div class="form-text">
-            One URI per line. Copy the callback shown in Skycapp's FHIR Studio
-            instance settings. Wildcards are not allowed.
+            One URI per line. Copy the callback shown in the catalog platform's
+            FHIR Studio instance settings. Wildcards are not allowed.
           </div>
         </div>
         <fieldset>

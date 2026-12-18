@@ -1,5 +1,5 @@
 # Build from the monorepo root:
-#   docker build -f ui/Dockerfile -t fhir-studio-ui:latest .
+#   docker build -f ui/Dockerfile -t p3000/fhir-studio-ui:latest .
 
 FROM node:26-alpine AS builder
 LABEL maintainer="Preston Lee"
@@ -33,10 +33,10 @@ WORKDIR /usr/share/nginx/html
 RUN rm -rf *
 
 COPY --from=builder /app/ui/dist/ui/browser .
-COPY ui/public/configuration.template.js .
-COPY ui/entrypoint.sh .
-RUN chmod +x entrypoint.sh
+COPY ui/public/configuration.template.js /etc/fhir-studio/configuration.template.js
+COPY ui/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
 
 EXPOSE 80
 
-CMD ["./entrypoint.sh"]
+CMD ["/usr/local/bin/entrypoint.sh"]

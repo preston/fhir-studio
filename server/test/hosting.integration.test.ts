@@ -21,10 +21,6 @@ import cookieParser from 'cookie-parser';
 import type { Server } from 'node:http';
 import http from 'node:http';
 import net from 'node:net';
-import { WebSocket } from 'ws';
-import { SubscriptionHub } from '../src/subscriptions/hub.js';
-import { hmacSign } from '../src/authentication/hmac.js';
-import { SESSION_COOKIE } from '../src/authentication/session.js';
 import { zipSync, unzipSync, strToU8 } from 'fflate';
 import { createDefaultEffectivePermissions } from '../../core/src/rbac.js';
 import { getPrisma, disconnectPrisma } from '../src/db/prisma.js';
@@ -43,10 +39,7 @@ import type { OidcBffConfig } from '../src/auth/sso_config.js';
 import { encrypt, userToken } from '../src/hosted/github.js';
 import {
   provisionClients,
-  reconcileRun,
   importBuild,
-  publisherForRun,
-  reconcileJob,
   queueRepositoryDeployment,
   REPOSITORY_DEPLOYMENT_EVENT,
 } from '../src/hosted/builds.js';
@@ -60,7 +53,24 @@ import {
 import { verifySandboxAccess } from '../src/fhir-gateway/security.js';
 import { createFhirGatewayRouter } from '../src/fhir-gateway/proxy.js';
 import type { JobExecutionContext } from '../src/jobs/types.js';
-import type { GitHubRun } from '../src/hosted/github.js';
+interface GitHubRun {
+  id: number;
+  display_title?: string;
+  created_at?: string;
+  run_attempt: number;
+  workflow_id: number;
+  path: string;
+  head_sha: string;
+  head_branch: string;
+  event: string;
+  status: string;
+  conclusion: string | null;
+  html_url: string;
+  actor: { id: number; type: string; login?: string };
+  triggering_actor: { id: number; type: string; login?: string };
+  repository: { id: number };
+  head_repository: { id: number } | null;
+}
 import { ClientKeyResolver } from '../src/smart-idp/client-keys.js';
 
 const adminUrl =
@@ -83,6 +93,8 @@ let refreshStatus = 200;
 let badDigest = false;
 let repositoryArchiveDirectory = 'dist';
 let repositoryReadOnly = false;
+let installationFixture: 'default' | 'foreign-only' | 'unavailable' = 'default';
+let installationRepositoryIds = [42];
 const githubRequests: Array<{ path: string; method: string; body?: Record<string, unknown> }> = [];
 const archiveRequests: string[] = [];
 let appId: string;
@@ -282,7 +294,52 @@ before(async () => {
     const auth = new Headers(init?.headers).get('authorization') || '';
     if (url.pathname === '/user') return Response.json({ id: 100, login: 'owner' });
     if (url.pathname === '/user/repos' && init?.method === 'POST') return Response.json({ id: 42, full_name: 'owner/new-app', default_branch: 'main', private: true });
-    if (url.pathname === '/user/installations/7/repositories') return Response.json({ repositories: [{ id: 42 }] });
+    if (url.pathname === '/user/installations') {
+      if (installationFixture === 'unavailable')
+        return Response.json({ message: 'unavailable' }, { status: 503 });
+      const foreign = {
+        id: 999,
+        target_type: 'User',
+        account: { id: 1, login: 'preston', type: 'User' },
+        suspended_at: null,
+        repository_selection: 'all',
+        access_tokens_url:
+          'https://api.github.com/app/installations/999/access_tokens',
+        permissions: { contents: 'write' },
+        events: ['push'],
+      };
+      if (installationFixture === 'foreign-only')
+        return Response.json({ installations: [foreign] });
+      return Response.json({
+        installations: [
+          {
+            id: 7,
+            target_type: 'Organization',
+            account: { id: 70, login: 'studio-org', type: 'Organization' },
+            suspended_at: null,
+            repository_selection: 'all',
+            access_tokens_url:
+              'https://api.github.com/app/installations/7/access_tokens',
+            permissions: { contents: 'read' },
+            events: ['repository'],
+          },
+          {
+            id: 100,
+            target_type: 'User',
+            account: { id: 100, login: 'owner', type: 'User' },
+            suspended_at: null,
+            repository_selection: 'selected',
+            access_tokens_url:
+              'https://api.github.com/app/installations/100/access_tokens',
+          },
+          foreign,
+        ],
+      });
+    }
+    if (url.pathname === '/user/installations/7/repositories')
+      return Response.json({
+        repositories: installationRepositoryIds.map((id) => ({ id })),
+      });
     if (url.pathname === '/repos/owner/repo/git/ref/heads/main') return Response.json({ object: { sha: currentHead } });
     if (url.pathname.startsWith('/repos/owner/repo/git/commits/')) return Response.json({ tree: { sha: currentHead } });
     if (url.pathname === '/repos/owner/repo/git/trees' || url.pathname === '/repos/owner/repo/git/commits') return Response.json({ sha: currentHead });
@@ -399,18 +456,9 @@ before(async () => {
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
   origin = `http://127.0.0.1:${address.port}`;
-  SubscriptionHub.getInstance().init(server, {
-    corsOrigins: ['http://studio.test'],
-    redirectUrl: 'http://studio.test/sso/callback',
-    uiBaseUrl: 'http://studio.test',
-    sessionSecrets: ['test-secret'],
-    sessionIdleHours: 1,
-    sessionAbsoluteHours: 2,
-  } as OidcBffConfig);
 });
 after(async () => {
   globalThis.fetch = realFetch;
-  SubscriptionHub.getInstance().close();
   if (host && host.exitCode === null && host.signalCode === null) {
     host.kill();
     await new Promise((resolve) => host!.once('exit', resolve));
@@ -838,7 +886,6 @@ test('old completions, unpublish and role changes cannot publish stale work', as
   });
   assert.equal(paused.publishedBuildId, null);
   assert.ok(paused.generation > generation);
-  await reconcileRun(project, '123', loadHostingConfig()!);
   assert.equal(
     (await prisma.hostedApplication.findUniqueOrThrow({ where: { id: appId } }))
       .publishedBuildId,
@@ -959,63 +1006,6 @@ test('cookie requests without Origin fail CSRF; same-site FHIR subresources omit
   });
 });
 
-test('workflow identities cannot automatically publish repository content', async () => {
-  const prisma = getPrisma();
-  const app = await prisma.hostedApplication.findUniqueOrThrow({where:{id:appId}});
-  await prisma.hostedCollaborator.update({
-    where: {
-      applicationId_userId: { applicationId: appId, userId: users.manager },
-    },
-    data: { role: 'MANAGE' },
-  });
-  const run = {
-    ...activeRun,
-    created_at: new Date().toISOString(),
-    actor: { id: 100, type: 'User' },
-    triggering_actor: { id: 101, type: 'User' },
-  };
-  assert.equal(await publisherForRun(app, run, loadHostingConfig()!), false);
-  for (const name of ['owner', 'manager'] as const) {
-    await setDeployment(name, false);
-    try {
-      assert.equal(
-        await publisherForRun(app, run, loadHostingConfig()),
-        false,
-        name,
-      );
-    } finally {
-      await setDeployment(name, true);
-    }
-  }
-  for (const actor of [
-    { id: 102, type: 'User' },
-    { id: 100, type: 'Bot' },
-    { id: 9999, type: 'User' },
-  ]) {
-    assert.equal(
-      await publisherForRun(
-        app,
-        { ...run, triggering_actor: actor },
-        loadHostingConfig()!,
-      ),
-      false,
-    );
-    assert.equal(
-      await publisherForRun(app, { ...run, actor }, loadHostingConfig()!),
-      false,
-    );
-  }
-  await prisma.gitHubConnection.update({
-    where: { userId: users.owner },
-    data: { status: 'REVOKED' },
-  });
-  assert.equal(await publisherForRun(app, run, loadHostingConfig()!), false);
-  await prisma.gitHubConnection.update({
-    where: { userId: users.owner },
-    data: { status: 'CONNECTED' },
-  });
-});
-
 test('temporary OAuth outages preserve credentials; expired refresh authorization requires reconnect', async () => {
   const prisma = getPrisma();
   await prisma.gitHubConnection.update({
@@ -1061,16 +1051,28 @@ test('temporary OAuth outages preserve credentials; expired refresh authorizatio
 test('workflow notifications cannot replace an explicit static deployment', async () => {
   const prisma = getPrisma();
   const cfg = loadHostingConfig();
-  const app = await prisma.hostedApplication.findUniqueOrThrow({ where: { id: appId } });
   const pending = await queueRepositoryDeployment(appId, users.owner, 'main', cfg, {integrationGrantId:null});
   const count = await prisma.hostedBuild.count({where:{applicationId:appId}});
-  for (const event of ['push','workflow_dispatch']) {
-    activeRun = { ...activeRun, id:200, event, display_title:`Studio deployment ${pending.id}` };
-    await reconcileRun(app,'200',cfg);
+  for (const event of ['push', 'workflow_dispatch']) {
+    const body = JSON.stringify({
+      installation: { id: 7 },
+      workflow_run: { id: 200, repository: { id: 42 }, event, display_title: `Studio deployment ${pending.id}` },
+    });
+    const response = await realFetch(`${origin}/api/github/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-GitHub-Event': 'workflow_run',
+        'X-Hub-Signature-256': `sha256=${crypto.createHmac('sha256', 'webhook').update(body).digest('hex')}`,
+      },
+      body,
+    });
+    assert.equal(response.status, 204);
   }
   assert.equal((await prisma.hostedApplication.findUniqueOrThrow({where:{id:appId}})).desiredBuildId,pending.id);
   assert.equal((await prisma.hostedBuild.findUniqueOrThrow({where:{id:pending.id}})).runId,null);
   assert.equal(await prisma.hostedBuild.count({where:{applicationId:appId}}),count);
+  assert.equal(await prisma.job.count({ where: { jobType: 'HOSTED_RECONCILE' } }), 0);
 });
 
 test('lost worker lease and invalid repository archive cannot replace the published deployment', async () => {
@@ -1360,12 +1362,6 @@ test('completed builds cannot be cancelled by developers and storage reservation
   );
 });
 
-test('legacy queued workflow reconciliation cannot activate repository content', async () => {
-  const result = await reconcileJob({job:{input:{applicationId:appId,runId:'123'}}} as JobExecutionContext);
-  assert.equal(result.ignored,true);
-  assert.match(String(result.reason),/committed static files/);
-});
-
 test('asymmetric SMART assertions require a valid signature and are accepted only once', async () => {
   const prisma = getPrisma();
   const sandbox = await prisma.sandbox.findUniqueOrThrow({
@@ -1464,48 +1460,6 @@ test('ownership transfer requires recipient acceptance and preserves the origina
   } finally {
     appId = originalId;
   }
-});
-
-test('WebSocket upgrades require a trusted Studio origin, an active session and an immutable sandbox binding', async () => {
-  const prisma = getPrisma();
-  const session = await prisma.session.create({
-    data: {
-      userId: users.owner,
-      expiresAt: new Date(Date.now() + 7200_000),
-      idleExpiresAt: new Date(Date.now() + 3600_000),
-    },
-  });
-  const cookie = `${SESSION_COOKIE}=${encodeURIComponent(hmacSign(session.id, 'test-secret'))}`;
-  const connect = (browserOrigin: string, authenticated = true) =>
-    new Promise<WebSocket | number>((resolve, reject) => {
-      const ws = new WebSocket(
-        `${origin.replace('http:', 'ws:')}/subscriptions/ws?sandboxId=launch-test`,
-        {
-          headers: {
-            Origin: browserOrigin,
-            ...(authenticated ? { Cookie: cookie } : {}),
-          },
-        },
-      );
-      ws.once('open', () => resolve(ws));
-      ws.once('unexpected-response', (_request, response) => {
-        response.resume();
-        resolve(response.statusCode!);
-        ws.terminate();
-      });
-      ws.on('error', (error) => {
-        if (!String(error).includes('closed before')) reject(error);
-      });
-    });
-  assert.equal(await connect(`https://app-${appId}.user.studio.test`), 403);
-  assert.equal(await connect('http://studio.test', false), 403);
-  const ws = await connect('http://studio.test');
-  assert.ok(ws instanceof WebSocket);
-  const closed = new Promise<number>((resolve) =>
-    ws.once('close', (code) => resolve(code)),
-  );
-  ws.send(JSON.stringify({ type: 'subscribe', sandboxId: 'another-sandbox' }));
-  assert.equal(await closed, 1008);
 });
 
 test('deployment-setting edits preserve callbacks and runtime settings of already validated builds', async () => {
@@ -1853,12 +1807,8 @@ test('read-only repositories publish their pinned static path without workflow s
     assert.equal(project.buildCommand, '');
     assert.equal(project.nodeVersion, '');
     assert.deepEqual(project.builds, []);
-    const beforePreviewSave = githubRequests.length;
-    const obsoletePreviewSave = await regressionPost(`/api/hosted-applications/${project.id}/source`, { preview:true,branch:'main',expectedCommit:originalHead,files:[{path:'index.html',content:'do not commit'}] });
-    assert.equal(obsoletePreviewSave.status,410);
-    assert.equal(githubRequests.length,beforePreviewSave,'Obsolete save-and-preview must reject before any GitHub access or source mutation');
     const obsoleteWorkflow = await regressionPost(`/api/hosted-applications/${project.id}/workflow`, {});
-    assert.equal(obsoleteWorkflow.status, 410);
+    assert.equal(obsoleteWorkflow.status, 404);
     const deployed = await regressionPost(`/api/hosted-applications/${project.id}/deployments`, { branch: 'main' });
     assert.equal(deployed.status, 202, await deployed.clone().text());
     const result = await deployed.json();
@@ -1913,4 +1863,177 @@ test('a registered remote JWKS authenticates signed backend requests and rejects
   assert.equal(remoteKeyDownloads, 1);
   assert.equal((await token(assertion('https://attacker.example.org/keys'))).status, 401);
   assert.equal(remoteKeyDownloads, 1);
+});
+
+async function githubCallback(returnTo: string): Promise<Response> {
+  const connect = await realFetch(
+    `${origin}/api/github/connect?returnTo=${encodeURIComponent(returnTo)}`,
+    { headers: { 'x-test-user': 'owner' }, redirect: 'manual' },
+  );
+  assert.equal(connect.status, 302, await connect.clone().text());
+  const state = new URL(connect.headers.get('location') || '').searchParams.get(
+    'state',
+  );
+  const cookies = connect.headers.getSetCookie();
+  const cookie = cookies
+    .map((value) => value.split(';')[0])
+    .find((value) => value.startsWith('studio_github='));
+  assert.ok(state, connect.headers.get('location') || '');
+  assert.ok(cookie, cookies.join('\n'));
+  return realFetch(
+    `${origin}/api/github/callback?code=test-code&state=${encodeURIComponent(state)}`,
+    {
+      headers: { 'x-test-user': 'owner', cookie },
+      redirect: 'manual',
+    },
+  );
+}
+
+test('GitHub connection returns only the signed-in account and organizations', async () => {
+  await restoreRegressionConnection('owner');
+  const prisma = getPrisma();
+  try {
+    const response = await realFetch(`${origin}/api/github/connection`, {
+      headers: { Origin: 'http://studio.test', 'x-test-user': 'owner' },
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal(response.headers.get('pragma'), 'no-cache');
+    const body = (await response.json()) as {
+      installUrl?: string;
+      installations: Array<{
+        id: number;
+        targetType: string;
+        configureUrl: string;
+        account: { login: string };
+        repository_selection?: string;
+        access_tokens_url?: string;
+        permissions?: unknown;
+        events?: unknown;
+      }>;
+    };
+    assert.equal(
+      body.installUrl,
+      '/api/github/install?returnTo=/profile/connections',
+    );
+    assert.deepEqual(
+      body.installations.map((item) => item.id).sort((a, b) => a - b),
+      [7, 100],
+    );
+    const organization = body.installations.find((item) => item.id === 7);
+    const personal = body.installations.find((item) => item.id === 100);
+    assert.equal(organization?.targetType, 'Organization');
+    assert.equal(organization?.account.login, 'studio-org');
+    assert.equal(
+      organization?.configureUrl,
+      'https://github.com/organizations/studio-org/settings/installations/7',
+    );
+    assert.equal(personal?.targetType, 'User');
+    assert.equal(
+      personal?.configureUrl,
+      'https://github.com/settings/installations/100',
+    );
+    for (const installation of body.installations) {
+      assert.equal(installation.repository_selection, undefined);
+      assert.equal(installation.access_tokens_url, undefined);
+      assert.equal(installation.permissions, undefined);
+      assert.equal(installation.events, undefined);
+    }
+    await prisma.gitHubConnection.update({
+      where: { userId: users.owner },
+      data: { status: 'DISCONNECTED' },
+    });
+    const disconnected = await realFetch(`${origin}/api/github/connection`, {
+      headers: { Origin: 'http://studio.test', 'x-test-user': 'owner' },
+    });
+    assert.equal(disconnected.headers.get('cache-control'), 'private, no-store');
+    const disconnectedBody = (await disconnected.json()) as {
+      installUrl?: string;
+      status: string;
+    };
+    assert.equal(disconnectedBody.status, 'DISCONNECTED');
+    assert.equal(disconnectedBody.installUrl, undefined);
+  } finally {
+    await restoreRegressionConnection('owner');
+  }
+});
+
+test('GitHub repository routes reject installations outside the user account and organizations', async () => {
+  await restoreRegressionConnection('owner');
+  const allowed = await realFetch(
+    `${origin}/api/github/repositories?installation=7`,
+    { headers: { Origin: 'http://studio.test', 'x-test-user': 'owner' } },
+  );
+  assert.equal(allowed.status, 200, await allowed.clone().text());
+  assert.equal(allowed.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual((await allowed.json()).repositories, [{ id: 42 }]);
+  installationRepositoryIds = [];
+  try {
+    const relink = await regressionPost(
+      `/api/hosted-applications/${appId}/repository`,
+      { repositoryId: '42', installationId: '7' },
+    );
+    assert.equal(relink.status, 403, await relink.clone().text());
+    assert.equal((await relink.json()).recovery, 'repository-access');
+    const missing = await regressionPost('/api/hosted-applications', {
+      repositoryId: '42',
+      installationId: '7',
+      name: 'Missing repository access',
+    });
+    assert.equal(missing.status, 403, await missing.clone().text());
+    assert.equal((await missing.json()).recovery, 'repository-access');
+  } finally {
+    installationRepositoryIds = [42];
+  }
+  const foreign = await regressionPost('/api/hosted-applications', {
+    repositoryId: '42',
+    installationId: '999',
+    name: 'Foreign installation',
+  });
+  assert.equal(foreign.status, 403, await foreign.clone().text());
+  assert.equal((await foreign.json()).recovery, 'repository-access');
+  const repositories = await realFetch(
+    `${origin}/api/github/repositories?installation=999`,
+    { headers: { Origin: 'http://studio.test', 'x-test-user': 'owner' } },
+  );
+  assert.equal(repositories.status, 403, await repositories.clone().text());
+  assert.equal((await repositories.json()).recovery, 'repository-access');
+});
+
+test('first GitHub connection continues to repository access only when none is granted', async () => {
+  await restoreRegressionConnection('owner');
+  try {
+    const ready = await githubCallback('/profile/connections');
+    assert.equal(ready.status, 302, await ready.clone().text());
+    assert.equal(ready.headers.get('cache-control'), 'private, no-store');
+    assert.equal(
+      ready.headers.get('location'),
+      'http://studio.test/profile/connections',
+    );
+
+    installationFixture = 'foreign-only';
+    const first = await githubCallback('/deployment/github-repositories');
+    assert.equal(first.status, 302, await first.clone().text());
+    assert.equal(
+      first.headers.get('location'),
+      'http://studio.test/api/github/install?returnTo=%2Fdeployment%2Fgithub-repositories',
+    );
+    const custom = await githubCallback('/profile/connected-applications');
+    assert.equal(custom.status, 302, await custom.clone().text());
+    assert.equal(
+      custom.headers.get('location'),
+      'http://studio.test/profile/connected-applications',
+    );
+
+    installationFixture = 'unavailable';
+    const outage = await githubCallback('/applications/hosted');
+    assert.equal(outage.status, 302, await outage.clone().text());
+    assert.equal(
+      outage.headers.get('location'),
+      'http://studio.test/applications/hosted',
+    );
+  } finally {
+    installationFixture = 'default';
+    await restoreRegressionConnection('owner');
+  }
 });

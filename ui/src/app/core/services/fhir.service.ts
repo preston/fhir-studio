@@ -6,7 +6,7 @@ import { Observable, of, tap } from 'rxjs';
 import type { FhirCapabilityStatement, FhirRelease } from '@fhir-studio/core';
 
 export interface FhirBundleEntry<T = Record<string, unknown>> {
-  resource: T;
+  resource?: T;
   fullUrl?: string;
   request?: {
     method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
@@ -15,6 +15,8 @@ export interface FhirBundleEntry<T = Record<string, unknown>> {
   response?: {
     status: string;
     location?: string;
+    /** Present on batch and transaction failures. HAPI does not copy this onto `entry.resource`. */
+    outcome?: unknown;
   };
 }
 

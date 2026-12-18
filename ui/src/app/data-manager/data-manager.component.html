@@ -20,9 +20,17 @@
       </button>
     }
     <button
+      class="btn btn-sm btn-outline-primary d-flex align-items-center gap-1"
+      (click)="openImportModal()"
+      [disabled]="!sandboxService.activeSandbox()"
+    >
+      <i class="bi bi-box-arrow-in-down"></i>
+      <span>Import Bundle</span>
+    </button>
+    <button
       class="btn btn-sm btn-primary d-flex align-items-center gap-1"
       (click)="initNewResource()"
-      [disabled]="!supportsCreate()"
+      [disabled]="!sandboxService.activeSandbox() || !supportsCreate()"
     >
       <i class="bi bi-plus-lg"></i>
       <span>New Resource</span>
@@ -129,7 +137,7 @@
       <button
         class="btn btn-sm btn-primary w-100 d-flex align-items-center justify-content-center gap-1"
         (click)="runQueryFromStart()"
-        [disabled]="loading()"
+        [disabled]="loading() || !sandboxService.activeSandbox()"
       >
         @if (loading()) {
           <span class="spinner-border spinner-border-sm"></span>
@@ -464,7 +472,7 @@
       @if (selectedResource()) {
         <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
           <h6 class="fw-bold mb-0 font-monospace text-truncate">
-            {{ isNewResource() ? 'Create New ' + selectedResourceType() : (selectedResource()?.['resourceType'] + '/' + selectedResource()?.['id']) }}
+            {{ isNewResource() ? (isExecutableBundle() ? 'Execute Bundle' : 'Create New ' + selectedResourceType()) : (selectedResource()?.['resourceType'] + '/' + selectedResource()?.['id']) }}
           </h6>
           <div class="d-flex gap-2">
             <button class="btn btn-sm btn-outline-secondary" (click)="formatJson()" title="Beautify JSON formatting">
@@ -490,13 +498,23 @@
             <button
               class="btn btn-sm btn-success d-flex align-items-center gap-1"
               (click)="saveResource()"
-              [disabled]="isNewResource() ? !supportsCreate() : !supportsUpdate()"
+              [disabled]="saving() || (isExecutableBundle() ? false : (isNewResource() ? !supportsCreate() : !supportsUpdate()))"
             >
-              <i class="bi bi-floppy-fill"></i>
-              <span>{{ isNewResource() ? 'Create' : 'Save Changes' }}</span>
+              @if (saving()) {
+                <span class="spinner-border spinner-border-sm" role="status"></span>
+              } @else {
+                <i class="bi bi-floppy-fill"></i>
+              }
+              <span>{{ isNewResource() ? (isExecutableBundle() ? 'Execute Bundle' : 'Create') : 'Save Changes' }}</span>
             </button>
           </div>
         </div>
+
+        @if (isExecutableBundle()) {
+          <div class="alert alert-info py-2 small mb-3" role="status">
+            This batch or transaction Bundle will be posted to the sandbox FHIR base URL. It will not be stored as a Bundle resource.
+          </div>
+        }
 
         <div class="data-manager-editor-body">
           <app-code-editor
@@ -510,7 +528,8 @@
           <div class="card p-3 bg-light border mt-3 shadow-none">
             <div class="d-flex justify-content-between align-items-center mb-2">
               <h6 class="fw-bold mb-0">
-                <i class="bi bi-shield-shaded text-primary me-1"></i> Profile & Schema Validation Diagnostic
+                <i class="bi bi-shield-shaded text-primary me-1"></i>
+                {{ diagnosticsMode() === 'validation' ? 'Profile & Schema Validation Diagnostic' : 'FHIR Operation Diagnostics' }}
               </h6>
               <button class="btn btn-sm btn-link text-muted p-0" (click)="validationOutcome.set(null)">Dismiss</button>
             </div>
@@ -529,8 +548,8 @@
                     >
                       {{ issue.severity | uppercase }}
                     </span>
-                    @if (issue.location?.[0]) {
-                      <code class="text-muted me-2">{{ issue.location![0] }}</code>
+                    @if (issue.location?.[0] || issue.expression?.[0]) {
+                      <code class="text-muted me-2">{{ issue.location?.[0] || issue.expression?.[0] }}</code>
                     }
                     <span>{{ issue.diagnostics || issue.details?.text || issue.code }}</span>
                   </div>
@@ -550,3 +569,135 @@
   </div>
 </div>
 </div>
+
+@if (showImportModal()) {
+  <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold">Import FHIR Bundle</h5>
+          <button type="button" class="btn-close" (click)="closeImportModal()" [disabled]="importing()"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-muted small">
+            Post a <code>batch</code> or <code>transaction</code> Bundle to this sandbox. FHIR resolves references inside a transaction.
+            <code>document</code> and <code>collection</code> Bundles can be stored with New Resource and resource type Bundle.
+          </p>
+
+          @if (importError()) {
+            <div class="alert alert-danger py-2 small" role="alert">{{ importError() }}</div>
+          }
+
+          @if (importLargeFile()) {
+            <div class="card bg-light border mb-3">
+              <div class="card-body py-3">
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                  <div>
+                    <div class="fw-semibold text-break">{{ importFileName() || 'Selected file' }}</div>
+                    <div class="small text-muted">{{ formatByteSize(importFileBytes()) }} is too large to edit here.</div>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="clearImportFile()" [disabled]="importing()">
+                    Use paste instead
+                  </button>
+                </div>
+                @if (importPreview(); as preview) {
+                  <div class="mt-2 small">
+                    <span class="badge bg-dark me-1">{{ preview.type }}</span>
+                    <span>{{ preview.count }} entries</span>
+                  </div>
+                  @if (importTypeBadges().length > 0) {
+                    <div class="d-flex flex-wrap gap-1 mt-2">
+                      @for (item of importTypeBadges(); track item.resourceType) {
+                        <span class="badge bg-white text-dark border">{{ item.resourceType }} {{ item.count }}</span>
+                      }
+                      @if (importTypeOverflow() > 0) {
+                        <span class="badge bg-white text-muted border">+{{ importTypeOverflow() }} more types</span>
+                      }
+                    </div>
+                  }
+                }
+              </div>
+            </div>
+          } @else {
+            <div class="mb-3">
+              <label class="form-label fw-semibold small" for="bundleFileInput">JSON file</label>
+              <input
+                id="bundleFileInput"
+                class="form-control form-control-sm"
+                type="file"
+                accept=".json,application/json,application/fhir+json"
+                (change)="onImportFileSelected($event)"
+                [disabled]="importing()"
+              />
+            </div>
+            <label class="form-label fw-semibold small">Or paste Bundle JSON</label>
+            <div class="border rounded overflow-auto mb-3" style="max-height: 360px;">
+              <app-code-editor
+                [value]="importJson()"
+                (valueChange)="onImportJsonChange($event)"
+                language="json"
+              />
+            </div>
+            @if (importPreview(); as preview) {
+              <div class="small mb-3">
+                <span class="badge bg-dark me-1">{{ preview.type }}</span>
+                <span class="text-muted">{{ preview.count }} entries</span>
+              </div>
+            }
+          }
+
+          @if (importOutcome(); as outcome) {
+            <div class="alert alert-danger py-2 small" role="alert">
+              @for (issue of outcome.issue; track $index) {
+                <div>{{ issue.diagnostics || issue.details?.text || issue.code }}</div>
+              }
+            </div>
+          }
+
+          @if (importSummary(); as summary) {
+            <div
+              class="alert py-2 small"
+              role="status"
+              [class.alert-success]="summary.failed === 0"
+              [class.alert-warning]="summary.failed > 0"
+            >
+              {{ summary.successful }} succeeded, {{ summary.failed }} failed.
+            </div>
+            @if (summary.failures.length > 0) {
+              <div class="list-group small mb-2" style="max-height: 200px; overflow: auto;">
+                @for (failure of summary.failures; track $index) {
+                  <div class="list-group-item py-2">
+                    <span class="badge bg-danger me-2">{{ failure.status }}</span>
+                    @if (failure.location) {
+                      <code class="text-muted me-2">{{ failure.location }}</code>
+                    }
+                    <span>{{ failure.diagnostics }}</span>
+                  </div>
+                }
+              </div>
+              @if (summary.truncatedFailures > 0) {
+                <div class="small text-muted mb-2">{{ summary.truncatedFailures }} additional failed {{ summary.truncatedFailures === 1 ? 'entry is' : 'entries are' }} not shown.</div>
+              }
+            }
+          }
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" (click)="closeImportModal()" [disabled]="importing()">Close</button>
+          <button
+            type="button"
+            class="btn btn-primary d-flex align-items-center gap-2"
+            (click)="importBundleNow()"
+            [disabled]="!importExecutable() || importing()"
+          >
+            @if (importing()) {
+              <span class="spinner-border spinner-border-sm" role="status"></span>
+              <span>Importing...</span>
+            } @else {
+              <span>Import Bundle</span>
+            }
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+}

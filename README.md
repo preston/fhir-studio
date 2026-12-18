@@ -31,7 +31,7 @@ While FHIR Studio is functionally inspired by your favorite Logica Sandbox and L
 
 - Only FHIR R4, R4B, and R5 are currently supported. R6 support will be added after final balloting.
 - Launch scenarios and personas no longer require a extertnal instance of the MITRE IdP in addition to to the IdP used for normal human SSO. Launch scenario and persona data are all managed internally to FHIR Studio and its database.
-- FHIR Bulk export and import and subscriptions are now supported! (This was one of the most requested featured of the Logica Sandbox.)
+- FHIR bulk export is delegated to HAPI FHIR, and Bundle import is supported through the sandbox gateway. (This was one of the most requested features of the Logica Sandbox.)
 - SMART on FHIR 2.0+ is now supported and standard.
 - CDS Hooks 2 is now supported and standard.
 - For operators, a backend management UI now permits sandbox purging and account suspension. (These were major headaches in Logica Sandbox operations)
@@ -41,13 +41,12 @@ While FHIR Studio is functionally inspired by your favorite Logica Sandbox and L
 | Component | Role |
 | --- | --- |
 | **FHIR Studio UI** | Angular standalone frontend with Bootstrap styling and ECharts analytics. Provides sandbox administration, app registry, scenario builder, persona manager, EHR Simulator with iframe launch harness, and CDS Hooks testbed. |
-| **FHIR Studio Server** | Express API with Node.js ESM and Prisma ORM. Handles user authentication via OIDC Backend-For-Frontend (BFF), RBAC enforcement, SMART on FHIR v2 IdP token minting, FHIR Gateway reverse proxying, Subscriptions dispatch, and Bulk Export orchestration. Enqueues background jobs into PostgreSQL but does not execute them. |
+| **FHIR Studio Server** | Express API with Node.js ESM and Prisma ORM. Handles user authentication via OIDC Backend-For-Frontend (BFF), RBAC enforcement, SMART on FHIR v2 IdP token minting, and FHIR Gateway reverse proxying, including delegated HAPI bulk export. Enqueues background jobs into PostgreSQL but does not execute them. |
 | **FHIR Studio Worker** | Separate Node process (same server package/image) that claims and executes background jobs from PostgreSQL using durable leases and `FOR UPDATE SKIP LOCKED`. Scale workers horizontally without changing API container count. |
 | **FHIR Studio PostgreSQL** | Primary relational store for FHIR Studio application state, user accounts, roles, sandboxes, apps, launch scenarios, clinical personas, active SMART authorization sessions, and the background job queue. |
 | **SSO IdP** | OpenID Connect identity provider for user logins. We ship Authentik by default, which is backed by its own PostgreSQL database and Redis worker cache. |
 | **FHIR Gateway & Proxy** | Server-side proxy that intercepts FHIR REST requests, enforces fine-grained SMART on FHIR scopes, injects HAPI tenant partition headers, and rewrites URLs within returned FHIR Bundles and Resource references. |
 | **HAPI FHIR JPA Servers** | Multi-version FHIR persistence servers (R4 on port 8083, R4B on port 8084, R5 on port 8085) with tenant partitioning enabled, allowing hundreds of isolated virtual sandboxes per engine instance. |
-| **Subscriptions Hub** | WebSocket and webhook notification manager dispatching real-time FHIR topic-based subscription events to connected client applications. |
 | **CDS Hooks Engine** | Simulator for discovering and invoking external CDS Service endpoints across standard clinical hooks (`patient-view`, `order-select`, `order-sign`, `encounter-start`, `encounter-discharge`). |
 
 ---
@@ -180,8 +179,8 @@ Once running, navigate to `http://localhost:4200/` and sign in.
 `docker-compose.full.yml` includes the development stack and adds the API, worker, and UI images instead of running those processes from source. Copy `server/.env.example` to `server/.env`, build the images, then start the stack:
 
 ```bash
-docker build -f server/Dockerfile -t fhir-studio-server:latest .
-docker build -f ui/Dockerfile -t fhir-studio-ui:latest .
+docker build -f server/Dockerfile -t p3000/fhir-studio-server:latest .
+docker build -f ui/Dockerfile -t p3000/fhir-studio-ui:latest .
 docker compose -f docker-compose.full.yml up -d
 ```
 
@@ -252,6 +251,7 @@ Local development values match `server/.env.example` and `docker-compose.develop
 | `FHIR_STUDIO_SERVER_SSO_SCOPES` | Optional | — | `openid profile email offline_access` | Scopes requested during SSO authorization |
 | `FHIR_STUDIO_SERVER_SSO_POST_LOGOUT_REDIRECT_URL` | **Required** | — | `http://localhost:4200` | URL to redirect after SSO logout |
 | `FHIR_STUDIO_SERVER_UI_BASE_URL` | **Required** | — | `http://localhost:4200` | Base URL of the Angular UI |
+| `FHIR_STUDIO_SERVER_PUBLIC_API_BASE_URL` | UI only | — | `http://localhost:3000` | Public API origin rendered into `ui/public/configuration.js` for browser clients |
 | `FHIR_STUDIO_SERVER_CORS_ORIGINS` | **Required** | — | `http://localhost:4200` | Permitted CORS origins (comma-separated) |
 | `FHIR_STUDIO_SERVER_SESSION_SECRET` | **Required** | — | `fhir-studio-development-session-secret-32b` | Secret key for signing BFF session cookies |
 | `FHIR_STUDIO_SERVER_API_TOKEN_PEPPER` | **Required** | — | `fhir-studio-development-api-token-pepper-32b` | Pepper for hashing API tokens |

@@ -14,7 +14,7 @@ export interface FhirBatchRequestEntry {
     ifNoneExist?: string;
   };
   fullUrl?: string;
-  response?: { status?: string };
+  response?: { status?: string; location?: string; outcome?: unknown };
 }
 
 export interface FhirBatchBundle {
@@ -65,7 +65,7 @@ export function partitionBatchEntries(entries: FhirBatchRequestEntry[]): {
   entries.forEach((entry, index) => {
     const resourceType =
       entry.resource?.resourceType ||
-      (typeof entry.request?.url === 'string' ? entry.request.url.split('/')[0] : undefined);
+      (typeof entry.request?.url === 'string' ? entry.request.url.split('?')[0].split('/')[0] : undefined);
     if (isHapiNonPartitionableResourceType(resourceType)) {
       nonPartitionable.push({ index, entry });
     } else {
@@ -74,6 +74,19 @@ export function partitionBatchEntries(entries: FhirBatchRequestEntry[]): {
   });
 
   return { partitionable, nonPartitionable };
+}
+
+function operationOutcomeText(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const outcome = value as {
+    resourceType?: string;
+    issue?: Array<{ diagnostics?: string; details?: { text?: string } }>;
+  };
+  if (outcome.resourceType !== 'OperationOutcome' || !Array.isArray(outcome.issue)) return undefined;
+  const texts = outcome.issue
+    .map((issue) => issue.diagnostics || issue.details?.text)
+    .filter((text): text is string => !!text);
+  return texts.length > 0 ? texts.join('; ') : undefined;
 }
 
 export function summarizeBatchResponse(bundle: FhirBatchBundle | null | undefined): {
@@ -94,12 +107,9 @@ export function summarizeBatchResponse(bundle: FhirBatchBundle | null | undefine
       continue;
     }
     failed += 1;
-    const outcome = (entry as { resource?: { resourceType?: string; issue?: Array<{ diagnostics?: string }> } })
-      .resource;
     const diagnostics =
-      outcome?.resourceType === 'OperationOutcome'
-        ? outcome.issue?.map((i) => i.diagnostics).filter(Boolean).join('; ')
-        : undefined;
+      operationOutcomeText(entry.response?.outcome) ||
+      operationOutcomeText(entry.resource);
     errors.push(diagnostics || status || 'unknown batch entry failure');
   }
 
@@ -152,6 +162,22 @@ export async function postFhirBatchBundle(
     | 'batch'
     | 'transaction';
 
+  if (bundleType === 'transaction') {
+    const diagnostics = 'Transaction bundles cannot span the sandbox and DEFAULT partitions.';
+    const response: FhirBatchBundle = {
+      resourceType: 'Bundle',
+      type: 'transaction-response',
+      entry: entries.map(() => ({
+        response: { status: '400 Bad Request' },
+        resource: {
+          resourceType: 'OperationOutcome',
+          issue: [{ severity: 'error', code: 'not-supported', diagnostics }],
+        },
+      })),
+    };
+    return { response, status: 400, imported: 0, failed: entries.length, errors: [diagnostics] };
+  }
+
   const [partitionableResult, nonPartitionableResult] = await Promise.all([
     axios.post(
       `${hapiBaseUrl}/${sandboxPartitionName}`,
@@ -186,35 +212,32 @@ export async function postFhirBatchBundle(
   const nonPartitionableEntries = (nonPartitionableResult.data?.entry ||
     []) as FhirBatchRequestEntry[];
 
-  partitionable.forEach((item, i) => {
-    mergedEntries[item.index] = partitionableEntries[i] || {
-      response: { status: '502 Bad Gateway' },
+  const missingEntry = (
+    result: { status: number; data?: unknown },
+    partitionLabel: string,
+  ): FhirBatchRequestEntry => {
+    const data = result.data && typeof result.data === 'object' ? result.data as { resourceType?: string; issue?: Array<{ diagnostics?: string; details?: { text?: string } }> } : undefined;
+    const diagnostics =
+      operationOutcomeText(data) ||
+      `Missing batch entry response from ${partitionLabel} partition.`;
+    const statusCode = result.status >= 400 ? result.status : 502;
+    return {
+      response: {
+        status: `${statusCode} ${statusCode >= 500 ? 'Bad Gateway' : 'Error'}`,
+        outcome: data?.resourceType === 'OperationOutcome' ? data : undefined,
+      },
       resource: {
         resourceType: 'OperationOutcome',
-        issue: [
-          {
-            severity: 'error',
-            code: 'transient',
-            diagnostics: 'Missing batch entry response from sandbox partition.',
-          },
-        ],
+        issue: [{ severity: 'error', code: statusCode >= 500 ? 'transient' : 'processing', diagnostics }],
       },
     };
+  };
+
+  partitionable.forEach((item, i) => {
+    mergedEntries[item.index] = partitionableEntries[i] || missingEntry(partitionableResult, 'sandbox');
   });
   nonPartitionable.forEach((item, i) => {
-    mergedEntries[item.index] = nonPartitionableEntries[i] || {
-      response: { status: '502 Bad Gateway' },
-      resource: {
-        resourceType: 'OperationOutcome',
-        issue: [
-          {
-            severity: 'error',
-            code: 'transient',
-            diagnostics: 'Missing batch entry response from DEFAULT partition.',
-          },
-        ],
-      },
-    };
+    mergedEntries[item.index] = nonPartitionableEntries[i] || missingEntry(nonPartitionableResult, 'DEFAULT');
   });
 
   const responseBundle: FhirBatchBundle = {
@@ -223,10 +246,8 @@ export async function postFhirBatchBundle(
     entry: mergedEntries,
   };
   const summary = summarizeBatchResponse(responseBundle);
-  const status =
-    partitionableResult.status >= 500 || nonPartitionableResult.status >= 500
-      ? Math.max(partitionableResult.status, nonPartitionableResult.status)
-      : 200;
+  const failedStatuses = [partitionableResult.status, nonPartitionableResult.status].filter((status) => status >= 400);
+  const status = failedStatuses.length > 0 ? Math.max(...failedStatuses) : 200;
 
   return {
     response: responseBundle,

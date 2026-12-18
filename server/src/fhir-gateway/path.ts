@@ -10,6 +10,21 @@ export function isUnsafeHapiOperationPath(path: string): boolean {
     ['$expunge', '$delete-expunge'].includes(segment.toLowerCase()));
 }
 
+const BUNDLE_ALLOWED_OPERATIONS = new Set([
+  'validate', 'validate-code', 'expand', 'lookup', 'subsumes', 'find-matches', 'meta',
+]);
+
+function isAllowedBundleOperation(method: string, path: string): boolean {
+  const parts = path.split('/').filter(Boolean);
+  const operation = parts.find((part) => part.startsWith('$'));
+  if (!operation) return true;
+  const name = operation.slice(1).toLowerCase();
+  if (!BUNDLE_ALLOWED_OPERATIONS.has(name)) return false;
+  const verb = method.toUpperCase();
+  if (name === 'validate') return verb === 'POST';
+  return verb === 'GET' || verb === 'POST';
+}
+
 /** A batch entry must stay under the outer request's tenant, including nested bundles. */
 export function isSafeFhirBundle(value: unknown, depth = 0): boolean {
   if (!value || typeof value !== 'object' || depth > 10) return false;
@@ -22,9 +37,11 @@ export function isSafeFhirBundle(value: unknown, depth = 0): boolean {
     if (typeof url !== 'string' || !url || url.length > 8192 || url.startsWith('/') || url.includes('#')) return false;
     const path = url.split('?')[0];
     const parts = path.split('/');
+    const method = String(item.request?.method).toUpperCase();
     if (!isSafeFhirPath(path) || parts.some(part => !part) || isUnsafeHapiOperationPath(path) ||
         !/^[A-Z][A-Za-z0-9]+$/.test(parts[0]) ||
-        !['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(String(item.request?.method).toUpperCase())) return false;
+        !['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ||
+        !isAllowedBundleOperation(method, path)) return false;
     if (item.resource?.resourceType && !parts.some(part => part.startsWith('$')) && item.resource.resourceType !== parts[0]) return false;
     if (item.resource?.resourceType === 'Bundle' && ['batch', 'transaction'].includes(item.resource.type ?? ''))
       return isSafeFhirBundle(item.resource, depth + 1);

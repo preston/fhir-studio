@@ -26,6 +26,7 @@ export function createAdministrationRouter(): Router {
     const [
       totalSandboxes,
       r4Sandboxes,
+      r4bSandboxes,
       r5Sandboxes,
       openSandboxes,
       securedSandboxes,
@@ -39,6 +40,7 @@ export function createAdministrationRouter(): Router {
     ] = await Promise.all([
       prisma.sandbox.count(),
       prisma.sandbox.count({ where: { fhirVersion: 'R4' } }),
+      prisma.sandbox.count({ where: { fhirVersion: 'R4B' } }),
       prisma.sandbox.count({ where: { fhirVersion: 'R5' } }),
       prisma.sandbox.count({ where: { allowOpenAccess: true } }),
       prisma.sandbox.count({ where: { allowOpenAccess: false } }),
@@ -80,6 +82,7 @@ export function createAdministrationRouter(): Router {
       summary: {
         totalSandboxes,
         r4Sandboxes,
+        r4bSandboxes,
         r5Sandboxes,
         openSandboxes,
         securedSandboxes,
@@ -95,6 +98,7 @@ export function createAdministrationRouter(): Router {
       charts: {
         versionDistribution: [
           { name: 'FHIR R4', value: r4Sandboxes },
+          { name: 'FHIR R4B', value: r4bSandboxes },
           { name: 'FHIR R5', value: r5Sandboxes },
         ],
         accessModeDistribution: [

@@ -51,6 +51,11 @@ export class SandboxesListComponent implements OnInit {
   public readonly slugAvailable = signal<boolean | null>(null);
   public readonly slugValidationMessage = signal<string | null>(null);
   private readonly slugSubject = new Subject<string>();
+  private seedPollTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly seedPollInFlight = new Set<string>();
+  private readonly seedPollFailures = new Map<string, number>();
+  private readonly seedPollStopped = new Set<string>();
+  private destroyed = false;
 
   // New Sandbox Form
   public readonly showCreateModal = signal<boolean>(false);
@@ -61,7 +66,7 @@ export class SandboxesListComponent implements OnInit {
     fhirVersion: 'R4' as FhirReleaseId,
     allowOpenAccess: false,
     visibility: 'PRIVATE' as 'PUBLIC' | 'PRIVATE',
-    seedData: true,
+    seedData: false,
   };
 
   // Collaborator Modal
@@ -206,6 +211,10 @@ export class SandboxesListComponent implements OnInit {
           );
         }
       });
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.stopSeedPolling();
+    });
   }
 
   ngOnInit(): void {
@@ -224,8 +233,11 @@ export class SandboxesListComponent implements OnInit {
     this.loading.set(true);
     this.sandboxService.getSandboxes().subscribe({
       next: () => {
+        if (this.destroyed) return;
         this.errorMessage.set(null);
         this.loading.set(false);
+        this.seedPollStopped.clear();
+        this.syncSeedPolling();
         const selected = this.selectedSandboxForCollab();
         if (selected) {
           const updated = this.sandboxes().find(sandbox => sandbox.id === selected.id);
@@ -233,10 +245,83 @@ export class SandboxesListComponent implements OnInit {
         }
       },
       error: (err) => {
+        if (this.destroyed) return;
         this.errorMessage.set(err?.error?.error || 'Failed to load sandboxes.');
         this.loading.set(false);
       },
     });
+  }
+
+  private syncSeedPolling(): void {
+    if (this.destroyed) return;
+    const active = this.sandboxes().some((sandbox) =>
+      (sandbox.seedJob?.status === 'queued' || sandbox.seedJob?.status === 'in_progress')
+      && !this.seedPollStopped.has(sandbox.sandboxId),
+    );
+    if (!active) {
+      this.stopSeedPolling();
+      return;
+    }
+    if (this.seedPollTimer) return;
+    this.seedPollTimer = setInterval(() => this.pollSeedJobs(), 4000);
+  }
+
+  private stopSeedPolling(): void {
+    if (!this.seedPollTimer) return;
+    clearInterval(this.seedPollTimer);
+    this.seedPollTimer = null;
+  }
+
+  private pollSeedJobs(): void {
+    const active = this.sandboxes().filter((sandbox) =>
+      (sandbox.seedJob?.status === 'queued' || sandbox.seedJob?.status === 'in_progress')
+      && !this.seedPollStopped.has(sandbox.sandboxId),
+    );
+    if (active.length === 0) {
+      this.stopSeedPolling();
+      return;
+    }
+    for (const sandbox of active) {
+      if (this.seedPollInFlight.has(sandbox.sandboxId)) continue;
+      const previous = sandbox.seedJob?.status;
+      this.seedPollInFlight.add(sandbox.sandboxId);
+      this.sandboxService.getSeedJob(sandbox.sandboxId).subscribe({
+        next: (res) => {
+          this.seedPollInFlight.delete(sandbox.sandboxId);
+          this.seedPollFailures.delete(sandbox.sandboxId);
+          if (this.destroyed) return;
+          this.sandboxService.updateSandboxSeedJob(sandbox.sandboxId, res.seedJob);
+          const nextStatus = res.seedJob?.status;
+          if ((previous === 'queued' || previous === 'in_progress') && nextStatus === 'completed') {
+            this.toast.success(`Synthetic data finished loading for '${sandbox.name}'.`);
+          } else if ((previous === 'queued' || previous === 'in_progress') && nextStatus === 'failed') {
+            this.toast.error(res.seedJob?.error || `Synthetic data failed to load for '${sandbox.name}'.`);
+          } else if ((previous === 'queued' || previous === 'in_progress') && nextStatus === 'cancelled') {
+            this.toast.error(`Synthetic data seeding was cancelled for '${sandbox.name}'.`);
+          }
+          this.syncSeedPolling();
+        },
+        error: (err) => {
+          this.seedPollInFlight.delete(sandbox.sandboxId);
+          const status = err?.status;
+          if (status === 401 || status === 403 || status === 404) {
+            this.seedPollFailures.delete(sandbox.sandboxId);
+            this.sandboxService.updateSandboxSeedJob(sandbox.sandboxId, null);
+            if (status === 404) this.loadSandboxes();
+            this.syncSeedPolling();
+            return;
+          }
+          const failures = (this.seedPollFailures.get(sandbox.sandboxId) ?? 0) + 1;
+          this.seedPollFailures.set(sandbox.sandboxId, failures);
+          if (failures >= 3) {
+            this.seedPollFailures.delete(sandbox.sandboxId);
+            this.seedPollStopped.add(sandbox.sandboxId);
+            this.toast.error(`Unable to refresh synthetic data status for '${sandbox.name}'.`);
+            this.syncSeedPolling();
+          }
+        },
+      });
+    }
   }
 
   public resetFilters(): void {
@@ -305,7 +390,7 @@ export class SandboxesListComponent implements OnInit {
       fhirVersion: defaultRelease,
       allowOpenAccess: false,
       visibility: 'PRIVATE',
-      seedData: true,
+      seedData: false,
     };
     this.slugManuallyEdited.set(false);
     this.slugChecking.set(false);
@@ -430,6 +515,20 @@ export class SandboxesListComponent implements OnInit {
         },
       });
     }
+  }
+
+  public seedSandbox(sandbox: Sandbox): void {
+    if (!this.canManageAccess(sandbox)) return;
+    this.sandboxService.seedSandbox(sandbox.sandboxId).subscribe({
+      next: (res) => {
+        this.sandboxService.updateSandboxSeedJob(sandbox.sandboxId, res.seedJob);
+        this.syncSeedPolling();
+        this.toast.success(`Synthetic data seeding started for '${sandbox.name}'.`);
+      },
+      error: (err) => {
+        this.toast.error(err?.error?.error || `Unable to start synthetic data seeding for '${sandbox.name}'.`);
+      },
+    });
   }
 
   public canManageAccess(sandbox: Sandbox): boolean {

@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { loadHostingConfig } from './config.js';
 import { getPrisma } from '../db/prisma.js';
-import { queueReconciliation } from './builds.js';
 import { lockApplication } from './github.js';
 import { isHostingEnabled, isGitHubHostingEnabled } from '../env.js';
 
@@ -46,7 +45,6 @@ export function createGitHubWebhookRouter() {
         sender?: { id: number };
         repository?: { id: number; full_name: string; private: boolean };
         repositories_removed?: Array<{ id: number }>;
-        workflow_run?: { id: number; repository: { id: number } };
       };
       const prisma = getPrisma();
       const kind = req.get('x-github-event');
@@ -142,25 +140,6 @@ export function createGitHubWebhookRouter() {
               },
             });
           });
-      }
-      if (
-        kind === 'workflow_run' &&
-        validId(event.workflow_run?.id) &&
-        validId(event.workflow_run?.repository?.id) &&
-        validId(event.installation?.id)
-      ) {
-        const apps = await prisma.hostedApplication.findMany({
-          where: {
-            sourceKind: 'repository',
-            repositoryId: String(event.workflow_run!.repository.id),
-            installationId: String(event.installation!.id),
-            deletedAt: null,
-            suspended: false,
-          },
-        });
-        // The body is only a notification. Canonical run and artifact data come from the API.
-        for (const app of apps)
-          await queueReconciliation(app.id, String(event.workflow_run!.id));
       }
       res.sendStatus(204);
     },

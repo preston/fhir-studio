@@ -147,7 +147,7 @@ export async function seed(): Promise<void> {
       launchUri: '/example-application/launch',
       redirectUris: ['/example-application', '/example-application/launch'],
       briefDescription: 'Built-in reference SMART on FHIR v2 application with PKCE S256, condition, medication, lab, and encounter viewer.',
-      author: 'Logica Health / FHIR Studio',
+      author: 'FHIR Studio',
       isCustom: false,
       isSample: true,
       scope: 'openid profile email patient/*.read patient/*.rs launch launch/patient fhirUser',
@@ -159,7 +159,7 @@ export async function seed(): Promise<void> {
       redirectUris: ['/example-cql-with-fhir', '/example-cql-with-fhir/launch'],
       briefDescription:
         'Reference SMART on FHIR v2 app that discovers Libraries in global knowledge and runs Library/$evaluate with sandbox data/content/terminology Endpoints.',
-      author: 'Logica Health / FHIR Studio',
+      author: 'FHIR Studio',
       isCustom: false,
       isSample: true,
       scope:

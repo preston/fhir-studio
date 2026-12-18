@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Prisma } from '@prisma/client';
+import type { GitHubInstallation } from '@fhir-studio/core';
 import { getPrisma } from '../db/prisma.js';
 import { HostingError, assertDeploymentPermission } from './access.js';
 import type { HostingConfig } from './config.js';
@@ -11,24 +12,6 @@ export interface GitHubRepo {
   default_branch: string;
   archived: boolean;
   permissions?: { push?: boolean; pull?: boolean };
-}
-export interface GitHubRun {
-  id: number;
-  display_title?: string;
-  created_at?: string;
-  run_attempt: number;
-  workflow_id: number;
-  path: string;
-  head_sha: string;
-  head_branch: string;
-  event: string;
-  status: string;
-  conclusion: string | null;
-  html_url: string;
-  actor: { id: number; type: string; login?: string };
-  triggering_actor: { id: number; type: string; login?: string };
-  repository: { id: number };
-  head_repository: { id: number } | null;
 }
 interface Tokens {
   access_token: string;
@@ -161,11 +144,15 @@ export function tokenData(tokens: Tokens, config: HostingConfig) {
     status: 'CONNECTED',
   };
 }
-export async function userToken(
+export async function userGitHubAuth(
   userId: string,
   config: HostingConfig,
-): Promise<string> {
-  if (!config.appId) throw new HostingError(503, 'GitHub source hosting is not configured on this instance.');
+): Promise<{ token: string; githubUserId: string; login: string; expiresAt: Date }> {
+  if (!config.appId)
+    throw new HostingError(
+      503,
+      'GitHub source hosting is not configured on this instance.',
+    );
   // A PostgreSQL advisory lock serializes rotation across all API and worker instances.
   try {
     return await getPrisma().$transaction(
@@ -184,17 +171,25 @@ export async function userToken(
             'reconnect',
           );
         let tokens = decrypt<Tokens>(row.encryptedTokens, config);
+        let expiresAt = row.expiresAt;
         if (row.expiresAt.getTime() < Date.now() + 60_000) {
           tokens = await oauth(config, {
             grant_type: 'refresh_token',
             refresh_token: tokens.refresh_token,
           });
+          const updated = tokenData(tokens, config);
+          expiresAt = updated.expiresAt;
           await tx.gitHubConnection.update({
             where: { userId },
-            data: tokenData(tokens, config),
+            data: updated,
           });
         }
-        return tokens.access_token;
+        return {
+          token: tokens.access_token,
+          githubUserId: row.githubUserId,
+          login: row.login,
+          expiresAt,
+        };
       },
       { timeout: 30_000 },
     );
@@ -207,6 +202,144 @@ export async function userToken(
     throw error;
   }
 }
+export async function userToken(
+  userId: string,
+  config: HostingConfig,
+): Promise<string> {
+  return (await userGitHubAuth(userId, config)).token;
+}
+function installationTargetType(value: {
+  target_type?: unknown;
+  accountType?: unknown;
+}): 'User' | 'Organization' | null {
+  if (value.target_type === 'User' || value.target_type === 'Organization')
+    return value.target_type;
+  if (value.accountType === 'User' || value.accountType === 'Organization')
+    return value.accountType;
+  return null;
+}
+/** Personal installations are visible only for the signed-in GitHub account. */
+export function isOwnedOrOrgInstallation(
+  raw: unknown,
+  githubUserId: string,
+): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const item = raw as {
+    id?: unknown;
+    target_type?: unknown;
+    account?: { id?: unknown; login?: unknown; type?: unknown };
+  };
+  const login = item.account?.login;
+  if (
+    typeof item.id !== 'number' ||
+    !Number.isSafeInteger(item.id) ||
+    item.id <= 0 ||
+    typeof login !== 'string' ||
+    login.trim() === ''
+  )
+    return false;
+  const targetType = installationTargetType({
+    target_type: item.target_type,
+    accountType: item.account?.type,
+  });
+  if (targetType === 'Organization') return true;
+  return targetType === 'User' && String(item.account?.id) === githubUserId;
+}
+function visibleInstallation(
+  raw: unknown,
+  githubUserId: string,
+): GitHubInstallation | null {
+  if (!isOwnedOrOrgInstallation(raw, githubUserId)) return null;
+  const item = raw as {
+    id: number;
+    target_type?: unknown;
+    account: { login: string; type?: unknown };
+    suspended_at?: unknown;
+  };
+  const targetType =
+    installationTargetType({
+      target_type: item.target_type,
+      accountType: item.account.type,
+    }) === 'Organization'
+      ? 'Organization'
+      : 'User';
+  return {
+    id: item.id,
+    targetType,
+    account: { login: item.account.login },
+    suspended_at:
+      typeof item.suspended_at === 'string' ? item.suspended_at : null,
+    configureUrl:
+      targetType === 'Organization'
+        ? `https://github.com/organizations/${encodeURIComponent(item.account.login)}/settings/installations/${item.id}`
+        : `https://github.com/settings/installations/${item.id}`,
+  };
+}
+export async function listUserInstallations(
+  token: string,
+  githubUserId: string,
+): Promise<GitHubInstallation[]> {
+  const visible: GitHubInstallation[] = [];
+  for (let page = 1; page <= 100; page++) {
+    const result = await github<{ installations?: unknown[] }>(
+      token,
+      `/user/installations?per_page=100&page=${page}`,
+    );
+    const pageItems = Array.isArray(result.installations)
+      ? result.installations
+      : [];
+    for (const item of pageItems) {
+      const installation = visibleInstallation(item, githubUserId);
+      if (installation) visible.push(installation);
+    }
+    if (pageItems.length < 100) break;
+  }
+  return visible;
+}
+export async function assertUserInstallation(
+  token: string,
+  githubUserId: string,
+  installationId: string,
+  options: { requireActive?: boolean } = {},
+): Promise<GitHubInstallation> {
+  const match = (await listUserInstallations(token, githubUserId)).find(
+    (item) => String(item.id) === installationId,
+  );
+  if (!match || (options.requireActive && match.suspended_at))
+    throw new HostingError(
+      403,
+      'Select a GitHub account or organization where you installed the Studio GitHub App.',
+      'repository-access',
+    );
+  return match;
+}
+export async function assertRepositoryInUserInstallation(
+  token: string,
+  githubUserId: string,
+  installationId: string,
+  repositoryId: string,
+): Promise<void> {
+  await assertUserInstallation(token, githubUserId, installationId, {
+    requireActive: true,
+  });
+  for (let page = 1; page <= 100; page++) {
+    const result = await github<{ repositories?: Array<{ id: number }> }>(
+      token,
+      `/user/installations/${encodeURIComponent(installationId)}/repositories?per_page=100&page=${page}`,
+    );
+    const repositories = Array.isArray(result.repositories)
+      ? result.repositories
+      : [];
+    if (repositories.some((repository) => String(repository.id) === repositoryId))
+      return;
+    if (repositories.length < 100) break;
+  }
+  throw new HostingError(
+    403,
+    'Add this repository to the Studio GitHub App installation first.',
+    'repository-access',
+  );
+}
 export async function repositoryForUser(
   userId: string,
   repositoryId: string,
@@ -214,7 +347,8 @@ export async function repositoryForUser(
   write = false,
 ) {
   if(!repositoryId)throw new HostingError(409,'This application hosts a catalog artifact. Use the catalog release and configuration controls.');
-  const token = await userToken(userId, config);
+  const auth = await userGitHubAuth(userId, config);
+  const token = auth.token;
   try {
     const repo = await github<GitHubRepo>(
       token,
@@ -226,7 +360,12 @@ export async function repositoryForUser(
         'GitHub repository write access is required.',
         'repository-access',
       );
-    return { token, repo, base: `/repos/${repo.full_name}` };
+    return {
+      token,
+      githubUserId: auth.githubUserId,
+      repo,
+      base: `/repos/${repo.full_name}`,
+    };
   } catch (error) {
     if (error instanceof HostingError && error.status === 401)
       await getPrisma().gitHubConnection.updateMany({

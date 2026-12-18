@@ -141,27 +141,3 @@ export interface SmartClientRegistrationResponse extends SmartClientRegistration
   registration_client_uri?: string;
 }
 
-export interface BulkExportRequest {
-  exportType: 'system' | 'patient' | 'group';
-  groupId?: string;
-  _since?: string;
-  _type?: string[];
-  _elements?: string[];
-  _typeFilter?: string[];
-  _outputFormat?: string;
-}
-
-export interface BulkExportFileEntry {
-  type: string;
-  url: string;
-  count?: number;
-}
-
-export interface BulkExportStatusResponse {
-  transactionTime: string;
-  request: string;
-  requiresAccessToken: boolean;
-  output: BulkExportFileEntry[];
-  error: Array<{ type: string; url: string }>;
-}
-

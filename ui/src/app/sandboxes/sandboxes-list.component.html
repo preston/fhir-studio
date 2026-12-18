@@ -203,6 +203,33 @@
               </div>
             </div>
 
+            @if (sandbox.seedJob; as job) {
+              @if (job.status === 'queued' || job.status === 'in_progress') {
+                <div class="alert alert-info py-2 small mb-3" role="status">
+                  <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                  @if (job.status === 'queued') {
+                    Synthetic clinical data is queued.
+                  } @else {
+                    Seeding synthetic clinical data ({{ job.progress }}%).
+                  }
+                  @if (job.stage) {
+                    <span class="d-block text-muted text-break">{{ job.stage }}</span>
+                  }
+                </div>
+              } @else if (job.status === 'failed') {
+                <div class="alert alert-danger py-2 small mb-3" role="alert">
+                  <i class="bi bi-exclamation-triangle me-1"></i>Synthetic data did not load.
+                  @if (job.error) {
+                    <span class="d-block text-break">{{ job.error }}</span>
+                  }
+                </div>
+              } @else if (job.status === 'cancelled') {
+                <div class="alert alert-warning py-2 small mb-3" role="status">
+                  Synthetic data seeding was cancelled.
+                </div>
+              }
+            }
+
             <div class="d-flex justify-content-between align-items-center pt-2 border-top">
               <div class="btn-group btn-group-sm">
                 @if (auth.hasPermission('ehr_simulator')) {
@@ -231,6 +258,11 @@
                     </button>
                   </li>
                   @if (canManageAccess(sandbox)) {
+                    <li>
+                      <button class="dropdown-item" (click)="seedSandbox(sandbox)" [disabled]="sandbox.seedJob?.status === 'queued' || sandbox.seedJob?.status === 'in_progress'">
+                        <i class="bi bi-database-add me-2"></i> Seed synthetic data
+                      </button>
+                    </li>
                     <li>
                       <button class="dropdown-item" (click)="openCollaboratorsModal(sandbox)">
                         <i class="bi bi-people me-2"></i> Manage access
@@ -336,7 +368,7 @@
             }
             <div class="form-text mt-1">
               Must be URL-safe (lowercase letters, numbers, and hyphens).
-              <div>Endpoint URL: <code>/api/sandboxes/{{ newSandbox.sandboxId || 'slug' }}/fhir/r4</code></div>
+              <div>Endpoint URL: <code>/api/sandboxes/{{ newSandbox.sandboxId || 'slug' }}/fhir/{{ newSandbox.fhirVersion | lowercase }}</code></div>
             </div>
           </div>
 

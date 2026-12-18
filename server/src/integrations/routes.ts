@@ -26,7 +26,7 @@ import {
   assertDeploymentPermission,
 } from "../hosted/access.js";
 import { assertOwnerQuota, lockHostingAllocation } from "../hosted/quotas.js";
-import { github, userToken, lockApplication } from "../hosted/github.js";
+import { userGitHubAuth, listUserInstallations, lockApplication } from "../hosted/github.js";
 import {
   provisionClients,
   retireSupersededBuilds,
@@ -367,18 +367,13 @@ export function createIntegrationRouter(): Router {
   router.get("/api/integration/v1/source-options", async (req, res) => {
     const g = await bearerGrant(req, "projects:create");
     try {
-      const result = await github<{
-        installations: Array<{
-          id: number;
-          account: { login: string };
-          suspended_at: string | null;
-        }>;
-      }>(
-        await userToken(g.userId, loadHostingConfig()),
-        "/user/installations?per_page=100",
+      const auth = await userGitHubAuth(g.userId, loadHostingConfig());
+      const installations = await listUserInstallations(
+        auth.token,
+        auth.githubUserId,
       );
       res.json({
-        installations: result.installations
+        installations: installations
           .filter((i) => !i.suspended_at)
           .map((i) => ({ id: String(i.id), account: i.account })),
       });

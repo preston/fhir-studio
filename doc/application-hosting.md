@@ -124,6 +124,10 @@ GitHub, reconnect, disconnect, and manage repository installations. Personal aut
 independent. Token renewal is automatic, protected by a cross-process database lock.
 Disconnect removes personal credentials, not shared installations or deployed files.
 Installation removal invalidates queued deployments. Existing content survives GitHub outages.
+Studio lists installations on your own GitHub account and on organizations. Another person's
+personal installation is omitted, including when you collaborate on one of their repositories.
+Connecting GitHub from Connections or GitHub Repositories with no installation yet continues
+directly to GitHub so you can grant repository access.
 
 **Connected applications** (`/profile/connected-applications`) manages access granted
 to catalog platforms. Start those connections from the catalog platform. This screen
@@ -221,10 +225,9 @@ within the launch patient compartment; conditional patient writes are prohibited
 Hosting uses platform-controlled CSP, no remote scripts/workers, restricted connections,
 and disabled camera/microphone/location/payment/USB. Arbitrary browser code can still
 misuse data granted to it; hosting is not approval to process real patient data.
-The Studio UI forbids framing by hosted origins. Subscription WebSockets accept only
-trusted Studio origins with an active session and fixed sandbox authorization; hosted
-applications cannot use that management channel to evade SMART scopes. Preserve these
-headers and WebSocket origin checks in operator proxy configurations.
+The Studio UI forbids framing by hosted origins. Hosted applications cannot use Studio
+management channels to evade SMART scopes. Preserve these headers in operator proxy
+configurations.
 
 ## Verification
 
@@ -370,15 +373,15 @@ Asymmetric SMART authentication supports RS384, ES384, and RS256. Clients may re
 
 ## Experimental catalog integration
 
-Deploy the generated Prisma migrations, API, worker, UI, and static host together before enabling `FHIR_STUDIO_INTEGRATION_ENABLED=true`. Set `FHIR_STUDIO_INTEGRATION_ISSUER` to the canonical HTTPS API origin followed by `/integration`. Keep the flag false for the independent Skycapp settings release. Public HTTPS artifact hosting needs the generic hosting configuration; GitHub credentials are required only for GitHub sources and editable projects.
+Deploy the generated Prisma migrations, API, worker, UI, and static host together before enabling `FHIR_STUDIO_INTEGRATION_ENABLED=true`. Set `FHIR_STUDIO_INTEGRATION_ISSUER` to the canonical HTTPS API origin followed by `/integration`. Keep the flag false until catalog integration is ready for this instance. Public HTTPS artifact hosting needs the generic hosting configuration; GitHub credentials are required only for GitHub sources and editable projects.
 
-Register each Skycapp instance under Administration → Integration clients. Copy its client ID and one-time secret to the approved-instance settings in Skycapp and register the exact Skycapp UI callback URL. Authorization uses independent opaque integration tokens, PKCE S256, rotating refresh tokens, and issuer-bound callbacks. These tokens cannot call SMART/FHIR or general control-plane endpoints. Scope grants cover only applications created by that integration client and currently accessible to the linked user. Users can revoke grants under Profile → Connected applications even when the integration flag is disabled. Client secret rotation revokes existing grants and requires reconnecting.
+Register each catalog client under Administration → Integration clients. Copy its client ID and one-time secret to the approved-instance settings in that catalog client and register the exact catalog UI callback URL. Authorization uses independent opaque integration tokens, PKCE S256, rotating refresh tokens, and issuer-bound callbacks. These tokens cannot call SMART/FHIR or general control-plane endpoints. Scope grants cover only applications created by that integration client and currently accessible to the linked user. Users can revoke grants under Profile → Connected applications even when the integration flag is disabled. Client secret rotation revokes existing grants and requires reconnecting.
 
 The public capability endpoint is `/api/integration/v1/capabilities`; OAuth metadata is `/.well-known/oauth-authorization-server/integration`. The delegated API provides account, sandbox metadata, preflight, deployments, applications, and durable operations. Submit deployments with a stable `Idempotency-Key`; a repeated key with changed input is rejected. Only Studio handles clinical launch context. Deployments require both write and publication consent. Successful imports publish directly; the selected sandbox is enabled by the deployment request. Public configuration updates reuse validated content and activate a new immutable revision without a review step.
 
 Catalog artifacts declare a digest and static SMART contract. Public HTTPS ZIPs and GitHub release/Actions artifacts share archive validation, hosting isolation, quotas, and worker activation. GitHub downloads use the linked actor's authorization. Signed URLs and source credentials are never saved in catalog metadata. Private-source content becomes publicly accessible after import; the deployment flow requires acknowledgement. Configuration revisions keep immutable runtime values and reference existing validated content; they do not retain additional historical content for rollback. Reinstalling an older catalog release requires its source still to exist and remain accessible.
 
-Editable projects copy a pinned snapshot into a new user-owned repository without source secrets or workflows, then deploy the existing static directory. They do not install or dispatch build workflows. A deterministic operation marker permits recovery if repository creation completed before the server response. Failed setup retains the repository and application for retry. Initial delegated activation is revoked with its grant; later explicit Studio deployments use the developer's current Studio authority. Repository ownership, installation approval, and GitHub permissions remain independent of Skycapp account linking.
+Editable projects copy a pinned snapshot into a new user-owned repository without source secrets or workflows, then deploy the existing static directory. They do not install or dispatch build workflows. A deterministic operation marker permits recovery if repository creation completed before the server response. Failed setup retains the repository and application for retry. Initial delegated activation is revoked with its grant; later explicit Studio deployments use the developer's current Studio authority. Repository ownership, installation approval, and GitHub permissions remain independent of catalog account linking.
 
 Back up the database and `FHIR_STUDIO_HOSTING_ENCRYPTION_KEY` together in the operator's secret store. Integration client secrets and bearer tokens are stored only as hashes; recover by rotating/reconnecting, not exporting secrets. For hosting-key rotation, configure the previous key in `FHIR_STUDIO_HOSTING_ENCRYPTION_KEY_PREVIOUS`, deploy the new primary key across API and workers, and reconnect/re-encrypt remaining GitHub authorizations before removing the previous key. Do not rotate analytics/session keys using the hosting key. Never include encryption keys, bearer tokens, or signed download URLs in logs or backups of public configuration.
 

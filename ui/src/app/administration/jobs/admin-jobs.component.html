@@ -129,9 +129,6 @@
       <button class="btn btn-sm btn-outline-danger" (click)="purgeCompletedJobs()">
         <i class="bi bi-trash me-1"></i> Purge Finished
       </button>
-      <button class="btn btn-sm btn-primary" (click)="openTestJobModal()">
-        <i class="bi bi-play-circle-fill me-1"></i> Trigger Test Job
-      </button>
     </div>
   </div>
 </div>
@@ -208,7 +205,7 @@
             </td>
             <td style="min-width: 220px; max-width: 320px;">
               <div class="d-flex justify-content-between align-items-center mb-1 small">
-                <span class="text-truncate text-muted me-2" [title]="job.stage || ''">{{ job.stage || 'Executing...' }}</span>
+                <span class="text-truncate text-muted me-2" [title]="job.stage || job.status || ''">{{ job.stage || (job.status === 'in_progress' ? 'Executing...' : (job.status || '—')) }}</span>
                 <span class="fw-bold">{{ job.progress }}%</span>
               </div>
               <div class="progress" style="height: 6px;">
@@ -435,67 +432,6 @@
             </button>
           }
           <button type="button" class="btn btn-secondary btn-sm" (click)="showJobDetailModal.set(false)">Close</button>
-        </div>
-      </div>
-    </div>
-  </div>
-}
-
-<!-- Trigger Test Job Modal -->
-@if (showTestJobModal()) {
-  <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
-    <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title fw-bold">Trigger Background Test Job</h5>
-          <button type="button" class="btn-close" (click)="showTestJobModal.set(false)"></button>
-        </div>
-        <div class="modal-body">
-          <p class="text-muted small">
-            Enqueues a test task to the background generic job worker to test worker concurrency, execution stages, and real-time progress reporting.
-          </p>
-
-          <div class="mb-3">
-            <label class="form-label fw-semibold">Job Name <span class="text-danger">*</span></label>
-            <input type="text" class="form-control" [(ngModel)]="testJobForm.name" placeholder="e.g. Test Job">
-          </div>
-
-          <div class="row g-2 mb-3">
-            <div class="col-6">
-              <label class="form-label fw-semibold">Total Steps</label>
-              <input type="number" class="form-control" [(ngModel)]="testJobForm.steps" min="1" max="20">
-            </div>
-            <div class="col-6">
-              <label class="form-label fw-semibold">Delay per Step (ms)</label>
-              <input type="number" class="form-control" [(ngModel)]="testJobForm.stepDelayMs" min="200" max="5000" step="200">
-            </div>
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label fw-semibold">Step Message Description</label>
-            <input type="text" class="form-control" [(ngModel)]="testJobForm.message" placeholder="Task description">
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label fw-semibold">Associate with Sandbox (Optional)</label>
-            <select class="form-select py-1 ps-2" [(ngModel)]="testJobForm.sandboxId">
-              <option value="">None (System Job)</option>
-              @for (sb of allSandboxes(); track sb.id) {
-                <option [value]="sb.sandboxId">{{ sb.name }} ({{ sb.sandboxId }})</option>
-              }
-            </select>
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label fw-semibold">Simulate Failure at Step (Optional)</label>
-            <input type="number" class="form-control" [(ngModel)]="testJobForm.failAtStep" placeholder="Leave empty for success" min="1" [max]="testJobForm.steps">
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" (click)="showTestJobModal.set(false)">Cancel</button>
-          <button type="button" class="btn btn-primary" (click)="triggerTestJob()">
-            <i class="bi bi-play-circle-fill me-1"></i> Enqueue Job
-          </button>
         </div>
       </div>
     </div>

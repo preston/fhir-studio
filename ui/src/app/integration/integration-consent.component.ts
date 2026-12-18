@@ -58,7 +58,7 @@ export class IntegrationConsentComponent implements OnInit {
         error instanceof HttpErrorResponse
           ? error.error?.error ||
               error.error?.message ||
-              "This authorization request is invalid or expired. Return to Skycapp and connect again."
+              "This authorization request is invalid or expired. Return to the catalog platform and connect again."
           : "Unable to load authorization. Retry to continue.",
       );
     } finally {

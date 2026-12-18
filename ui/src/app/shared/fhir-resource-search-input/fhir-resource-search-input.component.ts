@@ -79,13 +79,14 @@ export class FhirResourceSearchInputComponent {
             const resources = new Map<string, FhirResourceSearchResult>();
             for (const entry of bundle.entry || []) {
               const resource = entry.resource;
-              if (resource.resourceType !== resourceType || !resource.id) continue;
+              const id = resource?.id;
+              if (!resource || resource.resourceType !== resourceType || !id) continue;
               const name = resource.name?.find((item) => item.use === 'official')
                 || resource.name?.find((item) => item.use === 'usual') || resource.name?.[0];
               const displayName = name?.text?.trim() || [
                 ...(name?.prefix || []), ...(name?.given || []), name?.family, ...(name?.suffix || []),
               ].filter(Boolean).join(' ').trim();
-              resources.set(resource.id, { id: resource.id, name: displayName || `${resourceType} ${resource.id}` });
+              resources.set(id, { id, name: displayName || `${resourceType} ${id}` });
             }
             this.results.set([...resources.values()]);
             this.searching.set(false);

@@ -79,13 +79,13 @@ export class AdminMetricsComponent implements OnInit {
 
     this.signupsTimelineOptions.set({
       tooltip: { trigger: 'axis' },
-      xAxis: { type: 'category', data: months.length > 0 ? months : ['2026-08'] },
+      xAxis: { type: 'category', data: months },
       yAxis: { type: 'value' },
       series: [
         {
           name: 'New Signups',
           type: 'bar',
-          data: signupCounts.length > 0 ? signupCounts : [1],
+          data: signupCounts,
           itemStyle: { color: '#0d6efd' },
         },
       ],

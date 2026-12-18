@@ -104,7 +104,12 @@ class FakeGitHub {
     if (endpoint === "/user/installations")
       return Response.json({
         installations: [
-          { id: 7, account: { login: "actor" }, suspended_at: null },
+          {
+            id: 7,
+            target_type: "User",
+            account: { id: 123, login: "actor", type: "User" },
+            suspended_at: null,
+          },
         ],
       });
     if (endpoint === `/repos/${this.fullName}`)
@@ -274,7 +279,7 @@ before(async () => {
   await db.gitHubConnection.create({
     data: {
       userId: ids.user,
-      githubUserId: ids.user,
+      githubUserId: "123",
       login: "actor",
       encryptedTokens: encrypt(
         {
@@ -294,7 +299,7 @@ before(async () => {
       id: ids.client,
       name: "Editable worker catalog",
       secretHash: digest("test-client-secret"),
-      redirectUris: ["https://skycapp.example/callback"],
+      redirectUris: ["https://catalog.example/callback"],
       scopes: [...integrationScopes],
     },
   });

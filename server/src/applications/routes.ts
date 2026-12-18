@@ -112,7 +112,7 @@ export function createApplicationsRouter(): Router {
       res.status(404).json({ error: 'Application not found.' });
       return;
     }
-    if (existing.isSample || existing.clientId === 'example-application' || existing.clientId === 'example-app') {
+    if (existing.isSample || existing.clientId === 'example-application') {
       res.status(403).json({ error: 'Built-in and sample applications cannot be modified.' });
       return;
     }
@@ -156,7 +156,7 @@ export function createApplicationsRouter(): Router {
       res.status(404).json({ error: 'Application not found.' });
       return;
     }
-    if (existing.isSample || existing.clientId === 'example-application' || existing.clientId === 'example-app') {
+    if (existing.isSample || existing.clientId === 'example-application') {
       res.status(403).json({ error: 'Built-in and sample applications cannot be deleted.' });
       return;
     }

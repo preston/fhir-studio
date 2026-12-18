@@ -3,11 +3,8 @@
 export type JobStatus = 'queued' | 'in_progress' | 'completed' | 'failed' | 'cancelled';
 
 export type JobType =
-  | 'TEST_JOB'
   | 'SANDBOX_PURGE'
   | 'PACKAGE_IMPORT'
-  | 'BULK_EXPORT'
-  | 'SYNTHETIC_DATA'
   | 'SANDBOX_DATA_SEED'
   | (string & {});
 

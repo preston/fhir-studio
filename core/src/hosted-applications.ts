@@ -63,15 +63,18 @@ export interface HostedBuild {
   callbackPath: string;
   scope: string;
 }
+export interface GitHubInstallation {
+  id: number;
+  targetType: 'User' | 'Organization';
+  account: { login: string };
+  suspended_at: string | null;
+  configureUrl: string;
+}
 export interface GitHubConnectionStatus {
   login?: string;
   status?: string;
   expiresAt?: string;
-  installations?: Array<{
-    id: number;
-    account: { login: string };
-    suspended_at: string | null;
-  }>;
+  installations?: GitHubInstallation[];
   installUrl?: string;
 }
 export interface RepositoryFile {

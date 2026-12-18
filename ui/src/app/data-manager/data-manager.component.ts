@@ -2,10 +2,11 @@
 
 import { Component, OnInit, inject, signal, computed, effect, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { SandboxService } from '../core/services/sandbox.service.js';
-import { FhirService, type FhirOperationOutcome } from '../core/services/fhir.service.js';
+import { FhirService, type FhirBundle, type FhirOperationOutcome, type FhirOperationOutcomeIssue } from '../core/services/fhir.service.js';
 import { CodeEditorComponent } from '../shared/code-editor/code-editor.component.js';
 import {
   HAPI_DEFAULT_PARTITION_NAME,
@@ -21,6 +22,158 @@ export interface FreetextOption {
   label: string;
   description?: string;
   type?: string;
+}
+
+const IMPORT_EDITOR_LIMIT_BYTES = 256 * 1024;
+
+interface BundleEntryFailure {
+  status: string;
+  diagnostics: string;
+  location?: string;
+}
+
+interface BundleExecutionSummary {
+  successful: number;
+  failed: number;
+  failures: BundleEntryFailure[];
+  truncatedFailures: number;
+}
+
+interface BundlePreview {
+  type: string;
+  count: number;
+  types: Array<{ resourceType: string; count: number }>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseJsonObject(raw: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err: unknown) {
+    throw new Error(err instanceof Error ? err.message : 'Invalid JSON');
+  }
+  if (!isRecord(parsed)) {
+    throw new Error('JSON must be an object.');
+  }
+  return parsed;
+}
+
+function isOperationOutcome(value: unknown): value is FhirOperationOutcome {
+  return isRecord(value) && value['resourceType'] === 'OperationOutcome' && Array.isArray(value['issue']) && value['issue'].length > 0;
+}
+
+function extractFhirErrorOutcome(err: unknown, fallback: string): FhirOperationOutcome {
+  const body = err instanceof HttpErrorResponse ? err.error : undefined;
+  if (isOperationOutcome(body)) return body;
+  const record = isRecord(body) ? body : null;
+  const message =
+    (typeof record?.['error'] === 'string' && record['error']) ||
+    (typeof record?.['message'] === 'string' && record['message']) ||
+    (err instanceof HttpErrorResponse && err.message) ||
+    (err instanceof Error && err.message) ||
+    fallback;
+  return {
+    resourceType: 'OperationOutcome',
+    issue: [{ severity: 'error', code: 'exception', diagnostics: message }],
+  };
+}
+
+function formatFhirError(err: unknown, fallback: string): string {
+  const parts = extractFhirErrorOutcome(err, fallback).issue
+    .map((issue) => issue.diagnostics || issue.details?.text || issue.code)
+    .filter((part): part is string => !!part);
+  return parts.join('; ') || fallback;
+}
+
+function executableBundleError(value: Record<string, unknown>): string | null {
+  if (value['resourceType'] !== 'Bundle') return 'JSON must be a FHIR Bundle.';
+  const type = value['type'];
+  if (type !== 'batch' && type !== 'transaction') {
+    const label = typeof type === 'string' && type ? type : 'missing';
+    return `Bundle type "${label}" is not executable. Use batch or transaction. document and collection Bundles can be stored with New Resource and resource type Bundle.`;
+  }
+  if (!Array.isArray(value['entry'])) return 'Bundle is missing an entry array.';
+  return null;
+}
+
+function outcomeDiagnostics(resource: unknown): string | undefined {
+  if (!isRecord(resource) || resource['resourceType'] !== 'OperationOutcome' || !Array.isArray(resource['issue'])) return undefined;
+  const texts = resource['issue']
+    .map((issue) => {
+      if (!isRecord(issue)) return undefined;
+      if (typeof issue['diagnostics'] === 'string' && issue['diagnostics']) return issue['diagnostics'];
+      const details = issue['details'];
+      return isRecord(details) && typeof details['text'] === 'string' ? details['text'] : undefined;
+    })
+    .filter((text): text is string => !!text);
+  return texts.length > 0 ? texts.join('; ') : undefined;
+}
+
+function summarizeBundleResponse(bundle: FhirBundle): BundleExecutionSummary {
+  let successful = 0;
+  let failed = 0;
+  const failures: BundleEntryFailure[] = [];
+  for (const entry of bundle.entry ?? []) {
+    const status = entry.response?.status ?? '';
+    const code = parseInt(status, 10);
+    if (Number.isFinite(code) && code >= 200 && code < 300) {
+      successful += 1;
+      continue;
+    }
+    failed += 1;
+    if (failures.length < 50) {
+      failures.push({
+        status: status || 'unknown',
+        diagnostics:
+          outcomeDiagnostics(entry.response?.outcome) ||
+          outcomeDiagnostics(entry.resource) ||
+          'No diagnostics returned.',
+        location: entry.response?.location || entry.fullUrl,
+      });
+    }
+  }
+  return { successful, failed, failures, truncatedFailures: Math.max(0, failed - failures.length) };
+}
+
+function summaryOutcome(summary: BundleExecutionSummary): FhirOperationOutcome {
+  const issue: FhirOperationOutcomeIssue[] = summary.failures.map((failure) => ({
+    severity: 'error',
+    code: 'processing',
+    diagnostics: `${failure.status}: ${failure.diagnostics}`,
+    ...(failure.location ? { location: [failure.location] } : {}),
+  }));
+  if (issue.length === 0) {
+    issue.push({ severity: 'error', code: 'processing', diagnostics: 'Bundle execution failed.' });
+  }
+  return { resourceType: 'OperationOutcome', issue };
+}
+
+function bundlePreview(value: Record<string, unknown>): BundlePreview | null {
+  if (value['resourceType'] !== 'Bundle') return null;
+  const entries = Array.isArray(value['entry']) ? value['entry'] : [];
+  const counts = new Map<string, number>();
+  for (const entry of entries) {
+    const resource = isRecord(entry) && isRecord(entry['resource']) ? entry['resource'] : null;
+    const resourceType = typeof resource?.['resourceType'] === 'string' ? resource['resourceType'] : 'Unknown';
+    counts.set(resourceType, (counts.get(resourceType) ?? 0) + 1);
+  }
+  return {
+    type: typeof value['type'] === 'string' ? value['type'] : 'unknown',
+    count: entries.length,
+    types: [...counts.entries()]
+      .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+      .map(([resourceType, count]) => ({ resourceType, count })),
+  };
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 const STANDARD_GLOBAL_SEARCH_PARAMS: FhirCapabilityStatementSearchParam[] = [
@@ -76,7 +229,19 @@ export class DataManagerComponent implements OnInit {
   public readonly editedJson = signal<string>('');
   public readonly isNewResource = signal<boolean>(false);
   public readonly validationOutcome = signal<FhirOperationOutcome | null>(null);
+  public readonly diagnosticsMode = signal<'validation' | 'operation'>('validation');
   public readonly errorMessage = signal<string | null>(null);
+  public readonly showImportModal = signal(false);
+  public readonly importJson = signal('');
+  public readonly importBundle = signal<Record<string, unknown> | null>(null);
+  public readonly importFileName = signal<string | null>(null);
+  public readonly importFileBytes = signal(0);
+  public readonly importLargeFile = signal(false);
+  public readonly importError = signal<string | null>(null);
+  public readonly importing = signal(false);
+  public readonly saving = signal(false);
+  public readonly importSummary = signal<BundleExecutionSummary | null>(null);
+  public readonly importOutcome = signal<FhirOperationOutcome | null>(null);
 
   // Computed Properties Driven by Server Metadata
   public readonly availableResourceTypes = computed<string[]>(() => {
@@ -291,15 +456,81 @@ export class DataManagerComponent implements OnInit {
     return resCap.interaction.some((i) => i.code === 'delete');
   });
 
+  public readonly isExecutableBundle = computed<boolean>(() => {
+    if (!this.isNewResource()) return false;
+    const raw = this.editedJson();
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('{') || !/"resourceType"\s*:\s*"Bundle"/.test(trimmed)) return false;
+    try {
+      return executableBundleError(parseJsonObject(raw)) === null;
+    } catch {
+      return false;
+    }
+  });
+
+  public readonly importPreview = computed<BundlePreview | null>(() => {
+    const bundle = this.importBundle();
+    return bundle ? bundlePreview(bundle) : null;
+  });
+
+  public readonly importExecutable = computed<boolean>(() => {
+    const bundle = this.importBundle();
+    return !!bundle && executableBundleError(bundle) === null;
+  });
+
+  public readonly importTypeBadges = computed<Array<{ resourceType: string; count: number }>>(() =>
+    (this.importPreview()?.types ?? []).slice(0, 12),
+  );
+
+  public readonly importTypeOverflow = computed<number>(() =>
+    Math.max(0, (this.importPreview()?.types.length ?? 0) - this.importTypeBadges().length),
+  );
+
+  private metadataLoadId = 0;
+  private queryLoadId = 0;
+  private mutationLoadId = 0;
+  private importReadId = 0;
+  private lastSandboxId: string | null | undefined = undefined;
+
   constructor() {
     effect(() => {
       const active = this.sandboxService.activeSandbox();
-      if (active) {
-        untracked(() => {
-          this.loadMetadata(active.sandboxId, active.fhirVersion);
-        });
-      }
+      untracked(() => {
+        const sandboxId = active?.sandboxId ?? null;
+        if (sandboxId === this.lastSandboxId) return;
+        this.lastSandboxId = sandboxId;
+        this.resetSandboxState();
+        if (active) this.loadMetadata(active.sandboxId, active.fhirVersion);
+      });
     });
+  }
+
+  private resetSandboxState(): void {
+    this.metadataLoadId += 1;
+    this.queryLoadId += 1;
+    this.mutationLoadId += 1;
+    this.importReadId += 1;
+    this.capabilityStatement.set(null);
+    this.queryResults.set([]);
+    this.totalResults.set(0);
+    this.rawBundleJson.set(null);
+    this.selectedResource.set(null);
+    this.editedJson.set('');
+    this.isNewResource.set(false);
+    this.validationOutcome.set(null);
+    this.loading.set(false);
+    this.loadingMetadata.set(false);
+    this.validating.set(false);
+    this.saving.set(false);
+    this.errorMessage.set(null);
+    this.freetextValue.set('');
+    this.dynamicParams.set({});
+    this.customParamKey.set('');
+    this.customParamValue.set('');
+    this.searchSort.set('');
+    this.searchPage.set(1);
+    this.showImportModal.set(false);
+    this.resetImport();
   }
 
   ngOnInit(): void {
@@ -318,9 +549,11 @@ export class DataManagerComponent implements OnInit {
   }
 
   public loadMetadata(sandboxId: string, version: string, forceRefresh = false): void {
+    const loadId = ++this.metadataLoadId;
     this.loadingMetadata.set(true);
     this.fhirService.getCapabilityStatement(sandboxId, version, forceRefresh).subscribe({
       next: (cs) => {
+        if (loadId !== this.metadataLoadId) return;
         this.capabilityStatement.set(cs);
         this.loadingMetadata.set(false);
         const sandboxTypes = this.sandboxResourceTypes();
@@ -332,8 +565,13 @@ export class DataManagerComponent implements OnInit {
         this.executeQuery();
       },
       error: () => {
+        if (loadId !== this.metadataLoadId) return;
+        this.capabilityStatement.set(null);
         this.loadingMetadata.set(false);
-        this.executeQuery();
+        this.queryResults.set([]);
+        this.totalResults.set(0);
+        this.rawBundleJson.set(null);
+        this.errorMessage.set('Failed to load FHIR capability statement.');
       },
     });
   }
@@ -403,14 +641,18 @@ export class DataManagerComponent implements OnInit {
     this.executeQuery();
   }
 
-  public executeQuery(): void {
+  public executeQuery(preserveSelection = false): void {
     const current = this.sandboxService.activeSandbox();
     if (!current) return;
 
+    const loadId = ++this.queryLoadId;
+    const sandboxId = current.sandboxId;
     this.loading.set(true);
-    this.selectedResource.set(null);
-    this.validationOutcome.set(null);
-    this.errorMessage.set(null);
+    if (!preserveSelection) {
+      this.selectedResource.set(null);
+      this.validationOutcome.set(null);
+      this.errorMessage.set(null);
+    }
 
     const page = Math.max(1, this.searchPage());
     const count = this.searchCount();
@@ -454,17 +696,19 @@ export class DataManagerComponent implements OnInit {
       )
       .subscribe({
         next: (bundle) => {
+          if (loadId !== this.queryLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
           this.rawBundleJson.set(JSON.stringify(bundle, null, 2));
-          const total = bundle.total ?? bundle.entry?.length ?? 0;
+          const entries = bundle.entry ?? [];
+          const total = bundle.total ?? entries.length;
           this.totalResults.set(total);
-          this.queryResults.set((bundle.entry || []).map((e) => e.resource as Record<string, any>));
+          this.queryResults.set(entries.flatMap((entry) => entry.resource ? [entry.resource as Record<string, any>] : []));
 
           // Clamp page if total shrank (e.g. after deletes / filter changes).
           const maxPage = Math.max(1, Math.ceil(total / count) || 1);
           if (page > maxPage) {
             this.searchPage.set(maxPage);
             if (maxPage !== page) {
-              this.executeQuery();
+              this.executeQuery(preserveSelection);
               return;
             }
           }
@@ -472,13 +716,18 @@ export class DataManagerComponent implements OnInit {
           this.loading.set(false);
         },
         error: (err) => {
-          this.errorMessage.set(err?.error?.diagnostics || err?.message || 'FHIR query failed.');
+          if (loadId !== this.queryLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+          this.queryResults.set([]);
+          this.totalResults.set(0);
+          this.rawBundleJson.set(null);
+          this.errorMessage.set(formatFhirError(err, 'FHIR query failed.'));
           this.loading.set(false);
         },
       });
   }
 
   public inspectResource(res: Record<string, any>): void {
+    this.validating.set(false);
     this.selectedResource.set(res);
     this.isNewResource.set(false);
     this.validationOutcome.set(null);
@@ -486,12 +735,11 @@ export class DataManagerComponent implements OnInit {
   }
 
   public initNewResource(): void {
+    this.validating.set(false);
     this.isNewResource.set(true);
     this.validationOutcome.set(null);
     const template = {
       resourceType: this.selectedResourceType(),
-      id: `new-${Date.now()}`,
-      status: 'active',
     };
     this.selectedResource.set(template);
     this.editedJson.set(JSON.stringify(template, null, 2));
@@ -499,7 +747,7 @@ export class DataManagerComponent implements OnInit {
 
   public formatJson(): void {
     try {
-      const parsed = JSON.parse(this.editedJson());
+      const parsed = parseJsonObject(this.editedJson());
       this.editedJson.set(JSON.stringify(parsed, null, 2));
       this.errorMessage.set(null);
     } catch (err: unknown) {
@@ -525,20 +773,30 @@ export class DataManagerComponent implements OnInit {
     if (!current) return;
 
     try {
-      const parsed = JSON.parse(this.editedJson());
+      const parsed = parseJsonObject(this.editedJson());
+      const loadId = ++this.mutationLoadId;
+      const sandboxId = current.sandboxId;
+      const selected = this.selectedResource();
       this.errorMessage.set(null);
       this.validating.set(true);
       this.validationOutcome.set(null);
+      this.diagnosticsMode.set('validation');
+      const resourceType = typeof parsed['resourceType'] === 'string' ? parsed['resourceType'] : this.selectedResourceType();
 
       this.fhirService
         .validateResource(
           current.sandboxId,
           current.fhirVersion,
-          parsed.resourceType || this.selectedResourceType(),
+          resourceType,
           parsed,
         )
         .subscribe({
           next: (outcome) => {
+            if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+            if (this.selectedResource() !== selected) {
+              this.validating.set(false);
+              return;
+            }
             this.validating.set(false);
             this.validationOutcome.set(outcome);
             const issues = outcome.issue || [];
@@ -549,12 +807,15 @@ export class DataManagerComponent implements OnInit {
               this.errorMessage.set(`Validation found ${errors.length} issue(s). See diagnostic details below.`);
             }
           },
-          error: (err) => {
+          error: (err: unknown) => {
+            if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+            if (this.selectedResource() !== selected) {
+              this.validating.set(false);
+              return;
+            }
             this.validating.set(false);
-            this.validationOutcome.set(err?.error || {
-              resourceType: 'OperationOutcome',
-              issue: [{ severity: 'error', code: 'invalid', diagnostics: err?.message || 'Validation request failed.' }],
-            });
+            this.diagnosticsMode.set('validation');
+            this.validationOutcome.set(extractFhirErrorOutcome(err, 'Validation request failed.'));
           },
         });
     } catch (err: unknown) {
@@ -565,63 +826,130 @@ export class DataManagerComponent implements OnInit {
 
   public saveResource(): void {
     const current = this.sandboxService.activeSandbox();
-    if (!current) return;
+    if (!current || this.saving()) return;
 
+    let parsed: Record<string, unknown>;
     try {
-      const parsed = JSON.parse(this.editedJson());
+      parsed = parseJsonObject(this.editedJson());
       this.errorMessage.set(null);
-      this.loading.set(true);
-
-      if (this.isNewResource()) {
-        this.fhirService
-          .createResource(
-            current.sandboxId,
-            current.fhirVersion,
-            parsed.resourceType || this.selectedResourceType(),
-            parsed,
-          )
-          .subscribe({
-            next: (saved) => {
-              this.toast.success(`Resource ${saved['resourceType']}/${saved['id']} created successfully.`);
-              this.inspectResource(saved);
-              this.executeQuery();
-            },
-            error: (err) => {
-              this.errorMessage.set(err?.error?.diagnostics || err?.message || 'Create failed.');
-              this.loading.set(false);
-            },
-          });
-      } else {
-        this.fhirService
-          .updateResource(
-            current.sandboxId,
-            current.fhirVersion,
-            parsed.resourceType || this.selectedResourceType(),
-            parsed.id,
-            parsed,
-          )
-          .subscribe({
-            next: (saved) => {
-              this.toast.success(`Resource ${saved['resourceType']}/${saved['id']} updated.`);
-              this.inspectResource(saved);
-              this.executeQuery();
-            },
-            error: (err) => {
-              this.errorMessage.set(err?.error?.diagnostics || err?.message || 'Update failed.');
-              this.loading.set(false);
-            },
-          });
-      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Invalid JSON format';
       this.errorMessage.set(`Invalid JSON syntax: ${msg}`);
+      return;
     }
+
+    const resourceType = typeof parsed['resourceType'] === 'string' ? parsed['resourceType'] : this.selectedResourceType();
+    const loadId = ++this.mutationLoadId;
+    const sandboxId = current.sandboxId;
+    this.validating.set(false);
+    this.saving.set(true);
+    if (this.isNewResource() && executableBundleError(parsed) === null) {
+      this.loading.set(true);
+      this.fhirService.postTransaction(current.sandboxId, current.fhirVersion, parsed).subscribe({
+        next: (bundle) => {
+          if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+          this.saving.set(false);
+          this.errorMessage.set(null);
+          const summary = summarizeBundleResponse(bundle);
+          if (summary.failed > 0) {
+            this.diagnosticsMode.set('operation');
+            this.validationOutcome.set(summaryOutcome(summary));
+            this.errorMessage.set(
+              `Bundle completed with ${summary.failed} failed ${summary.failed === 1 ? 'entry' : 'entries'} (${summary.successful} succeeded).`,
+            );
+            this.loading.set(false);
+            this.executeQuery(true);
+            return;
+          }
+          this.toast.success(`Bundle executed: ${summary.successful} ${summary.successful === 1 ? 'entry' : 'entries'} succeeded.`);
+          this.validationOutcome.set(null);
+          this.errorMessage.set(null);
+          this.executeQuery();
+        },
+        error: (err: unknown) => {
+          if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+          this.saving.set(false);
+          this.diagnosticsMode.set('operation');
+          this.validationOutcome.set(extractFhirErrorOutcome(err, 'Bundle execution failed.'));
+          this.errorMessage.set(formatFhirError(err, 'Bundle execution failed.'));
+          this.loading.set(false);
+        },
+      });
+      return;
+    }
+
+    this.loading.set(true);
+    if (this.isNewResource()) {
+      this.fhirService
+        .createResource(
+          current.sandboxId,
+          current.fhirVersion,
+          resourceType,
+          parsed,
+        )
+        .subscribe({
+          next: (saved) => {
+            if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+            this.saving.set(false);
+            this.errorMessage.set(null);
+            this.toast.success(`Resource ${saved['resourceType']}/${saved['id']} created successfully.`);
+            this.inspectResource(saved);
+            this.executeQuery(true);
+          },
+          error: (err: unknown) => {
+            if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+            this.saving.set(false);
+            this.diagnosticsMode.set('operation');
+            this.validationOutcome.set(extractFhirErrorOutcome(err, 'Create failed.'));
+            this.errorMessage.set(formatFhirError(err, 'Create failed.'));
+            this.loading.set(false);
+          },
+        });
+      return;
+    }
+
+    const id = typeof parsed['id'] === 'string' ? parsed['id'].trim() : '';
+    if (!id) {
+      this.saving.set(false);
+      this.loading.set(false);
+      this.errorMessage.set('Resource id is required to update.');
+      return;
+    }
+    this.fhirService
+      .updateResource(
+        current.sandboxId,
+        current.fhirVersion,
+        resourceType,
+        id,
+        parsed,
+      )
+      .subscribe({
+        next: (saved) => {
+          if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+          this.saving.set(false);
+          this.errorMessage.set(null);
+          this.toast.success(`Resource ${saved['resourceType']}/${saved['id']} updated.`);
+          this.inspectResource(saved);
+          this.executeQuery(true);
+        },
+        error: (err: unknown) => {
+          if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+          this.saving.set(false);
+          this.diagnosticsMode.set('operation');
+          this.validationOutcome.set(extractFhirErrorOutcome(err, 'Update failed.'));
+          this.errorMessage.set(formatFhirError(err, 'Update failed.'));
+          this.loading.set(false);
+        },
+      });
   }
 
   public deleteResource(res: Record<string, any>): void {
     const current = this.sandboxService.activeSandbox();
     if (!current) return;
     if (confirm(`Are you sure you want to delete ${res['resourceType']}/${res['id']}?`)) {
+      const loadId = ++this.mutationLoadId;
+      const sandboxId = current.sandboxId;
+      this.validating.set(false);
       this.fhirService
         .deleteResource(
           current.sandboxId,
@@ -631,14 +959,197 @@ export class DataManagerComponent implements OnInit {
         )
         .subscribe({
           next: () => {
+            if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
             this.toast.success(`Resource ${res['resourceType']}/${res['id']} deleted.`);
             this.selectedResource.set(null);
             this.executeQuery();
           },
-          error: (err) => {
-            this.errorMessage.set(err?.error?.diagnostics || err?.message || 'Delete failed.');
+          error: (err: unknown) => {
+            if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+            this.errorMessage.set(formatFhirError(err, 'Delete failed.'));
           },
         });
     }
+  }
+
+  public formatByteSize(bytes: number): string {
+    return formatBytes(bytes);
+  }
+
+  public openImportModal(): void {
+    this.resetImport();
+    this.showImportModal.set(true);
+  }
+
+  public closeImportModal(): void {
+    if (this.importing()) return;
+    this.showImportModal.set(false);
+  }
+
+  public onImportJsonChange(value: string): void {
+    this.importReadId += 1;
+    if (!value.trim()) {
+      if (this.importLargeFile()) return;
+      this.importJson.set('');
+      this.importBundle.set(null);
+      this.importError.set(null);
+      this.importSummary.set(null);
+      this.importOutcome.set(null);
+      this.importFileBytes.set(0);
+      return;
+    }
+    const bytes = new TextEncoder().encode(value).length;
+    this.importSummary.set(null);
+    this.importOutcome.set(null);
+    this.importFileBytes.set(bytes);
+    if (bytes > IMPORT_EDITOR_LIMIT_BYTES) {
+      this.keepLargeImport(value, bytes, this.importFileName() || 'Pasted JSON');
+      return;
+    }
+    this.importJson.set(value);
+    this.importLargeFile.set(false);
+    this.importFileName.set(null);
+    try {
+      const parsed = parseJsonObject(value);
+      this.importBundle.set(parsed);
+      this.importError.set(executableBundleError(parsed));
+    } catch (err: unknown) {
+      this.importBundle.set(null);
+      this.importError.set(err instanceof Error ? err.message : 'Invalid JSON.');
+    }
+  }
+
+  public async onImportFileSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    this.importSummary.set(null);
+    this.importOutcome.set(null);
+    const readId = ++this.importReadId;
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      if (readId !== this.importReadId) return;
+      this.importBundle.set(null);
+      this.importError.set('Could not read that file.');
+      return;
+    }
+    if (readId !== this.importReadId) return;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = parseJsonObject(text);
+    } catch (err: unknown) {
+      this.importBundle.set(null);
+      this.importFileName.set(file.name);
+      this.importFileBytes.set(file.size);
+      this.importError.set(err instanceof Error ? err.message : 'Invalid JSON.');
+      if (file.size > IMPORT_EDITOR_LIMIT_BYTES) {
+        this.importLargeFile.set(true);
+        this.importJson.set('');
+        return;
+      }
+      this.importLargeFile.set(false);
+      this.importJson.set(text);
+      return;
+    }
+    if (file.size > IMPORT_EDITOR_LIMIT_BYTES) {
+      this.importBundle.set(parsed);
+      this.importFileName.set(file.name);
+      this.importFileBytes.set(file.size);
+      this.importError.set(executableBundleError(parsed));
+      this.importLargeFile.set(true);
+      this.importJson.set('');
+      return;
+    }
+    const pretty = JSON.stringify(parsed, null, 2);
+    const prettyBytes = new TextEncoder().encode(pretty).length;
+    if (prettyBytes > IMPORT_EDITOR_LIMIT_BYTES) {
+      this.importBundle.set(parsed);
+      this.importFileName.set(file.name);
+      this.importFileBytes.set(file.size);
+      this.importError.set(executableBundleError(parsed));
+      this.importLargeFile.set(true);
+      this.importJson.set('');
+      return;
+    }
+    this.importLargeFile.set(false);
+    this.importBundle.set(parsed);
+    this.importFileName.set(file.name);
+    this.importFileBytes.set(file.size);
+    this.importError.set(executableBundleError(parsed));
+    this.importJson.set(pretty);
+  }
+
+  public clearImportFile(): void {
+    this.importReadId += 1;
+    this.importLargeFile.set(false);
+    this.importFileName.set(null);
+    this.importFileBytes.set(0);
+    this.importBundle.set(null);
+    this.importJson.set('');
+    this.importError.set(null);
+    this.importSummary.set(null);
+    this.importOutcome.set(null);
+  }
+
+  public importBundleNow(): void {
+    const current = this.sandboxService.activeSandbox();
+    const bundle = this.importBundle();
+    if (!current || !bundle || this.importing() || executableBundleError(bundle)) return;
+    const loadId = ++this.mutationLoadId;
+    const sandboxId = current.sandboxId;
+    this.importing.set(true);
+    this.importSummary.set(null);
+    this.importOutcome.set(null);
+    this.importError.set(null);
+    this.fhirService.postTransaction(current.sandboxId, current.fhirVersion, bundle).subscribe({
+      next: (response) => {
+        if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+        const summary = summarizeBundleResponse(response);
+        this.importSummary.set(summary);
+        this.importing.set(false);
+        if (summary.failed === 0) {
+          this.toast.success(`Imported ${summary.successful} ${summary.successful === 1 ? 'entry' : 'entries'}.`);
+        } else {
+          this.toast.error(`Bundle import finished with ${summary.failed} failed ${summary.failed === 1 ? 'entry' : 'entries'}.`);
+        }
+        this.executeQuery();
+      },
+      error: (err: unknown) => {
+        if (loadId !== this.mutationLoadId || this.sandboxService.activeSandbox()?.sandboxId !== sandboxId) return;
+        this.importing.set(false);
+        this.importOutcome.set(extractFhirErrorOutcome(err, 'Bundle import failed.'));
+      },
+    });
+  }
+
+  private keepLargeImport(raw: string, bytes: number, fileName: string): void {
+    this.importLargeFile.set(true);
+    this.importFileName.set(fileName);
+    this.importFileBytes.set(bytes);
+    this.importJson.set('');
+    try {
+      const parsed = parseJsonObject(raw);
+      this.importBundle.set(parsed);
+      this.importError.set(executableBundleError(parsed));
+    } catch (err: unknown) {
+      this.importBundle.set(null);
+      this.importError.set(err instanceof Error ? err.message : 'Invalid JSON.');
+    }
+  }
+
+  private resetImport(): void {
+    this.importReadId += 1;
+    this.importJson.set('');
+    this.importBundle.set(null);
+    this.importFileName.set(null);
+    this.importFileBytes.set(0);
+    this.importLargeFile.set(false);
+    this.importError.set(null);
+    this.importing.set(false);
+    this.importSummary.set(null);
+    this.importOutcome.set(null);
   }
 }

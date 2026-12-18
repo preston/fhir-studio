@@ -411,7 +411,7 @@ test('scheduler atomically coalesces concurrent ticks, preserves run-now cadence
   const schedule = await db().jobSchedule.create({
     data: {
       name: 'test',
-      jobType: 'TEST_JOB',
+      jobType: 'HOSTED_RECONCILE_ALL',
       frequency: 'HOURLY',
       input: {},
       enabled: true,

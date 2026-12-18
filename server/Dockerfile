@@ -1,5 +1,5 @@
 # Build from the monorepo root:
-#   docker build -f server/Dockerfile -t fhir-studio-server:latest .
+#   docker build -f server/Dockerfile -t p3000/fhir-studio-server:latest .
 
 FROM node:26-trixie-slim AS builder
 LABEL maintainer="Preston Lee"
@@ -45,7 +45,7 @@ RUN apt-get update -y \
 
 ENV NODE_ENV=production
 
-COPY --from=builder /app/package.json /app/package-lock.json ./
+COPY --from=builder /app/package.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/core/package.json ./core/
 COPY --from=builder /app/core/build ./core/build
@@ -53,6 +53,9 @@ COPY --from=builder /app/server/package.json ./server/
 COPY --from=builder /app/server/build ./server/build
 COPY --from=builder /app/server/prisma ./server/prisma
 COPY --from=builder /app/server/prisma.config.ts ./server/
+# Referenced sandbox seed bundles. Catalog seed (roles, sample apps) is:
+#   node build/db/seed.js
+COPY --from=builder /app/server/src/data/seed /app/server/src/data/seed
 
 WORKDIR /app/server
 USER node

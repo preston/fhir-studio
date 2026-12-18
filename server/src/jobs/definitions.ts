@@ -3,11 +3,6 @@ import { HostingError } from '../hosted/access.js';
 
 export const jobDefinitions: ScheduledJobType[] = [
   {
-    jobType: 'TEST_JOB',
-    description: 'Synthetic worker verification',
-    defaults: { steps: 5, stepDelayMs: 1000, message: '', failAtStep: null },
-  },
-  {
     jobType: 'HOSTED_RECONCILE_ALL',
     description: 'Refresh repository metadata for a fair batch of hosted applications',
     defaults: {},
@@ -69,13 +64,12 @@ export function validateJobInput(
   for (const key of ['dryRun', 'includePublished', 'includeTemplates'])
     if (key in input && typeof input[key] !== 'boolean')
       throw new HostingError(400, `${key} must be boolean.`);
-  for (const key of ['inactiveDays', 'suspendedDays', 'steps', 'stepDelayMs'])
+  for (const key of ['inactiveDays', 'suspendedDays'])
     if (
       key in input &&
       (!Number.isSafeInteger(input[key]) ||
-        Number(input[key]) <
-          (key === 'stepDelayMs' ? 0 : key === 'suspendedDays' ? 7 : 1) ||
-        Number(input[key]) > (key === 'stepDelayMs' ? 60000 : 10000))
+        Number(input[key]) < (key === 'suspendedDays' ? 7 : 1) ||
+        Number(input[key]) > 10000)
     )
       throw new HostingError(
         400,

@@ -16,6 +16,54 @@ import { JobService } from '../jobs/service.js';
 import { routeParam } from '../http/routeParam.js';
 import { sandboxAccess, HostingError } from '../hosted/access.js';
 
+const SEED_JOB_SELECT = {
+  id: true,
+  status: true,
+  progress: true,
+  stage: true,
+  error: true,
+  createdAt: true,
+  completedAt: true,
+} as const;
+
+const latestSeedJob = {
+  where: { jobType: 'SANDBOX_DATA_SEED' },
+  orderBy: { createdAt: 'desc' as const },
+  take: 1,
+  select: SEED_JOB_SELECT,
+};
+
+interface SeedJobRow {
+  id: string;
+  status: string;
+  progress: number;
+  stage: string | null;
+  error: string | null;
+  createdAt: Date;
+  completedAt: Date | null;
+}
+
+function canViewSeedJob(
+  sandbox: { createdByUserId: string; collaborators?: Array<{ userId: string }> },
+  userId: string | undefined,
+  isGlobalAdmin: boolean,
+): boolean {
+  if (!userId) return false;
+  if (isGlobalAdmin) return true;
+  if (sandbox.createdByUserId === userId) return true;
+  return !!sandbox.collaborators?.some((collaborator) => collaborator.userId === userId);
+}
+
+function withSeedJob<T extends {
+  createdByUserId: string;
+  collaborators?: Array<{ userId: string }>;
+  jobs?: SeedJobRow[];
+}>(sandbox: T, userId: string | undefined, isGlobalAdmin: boolean) {
+  const { jobs, ...rest } = sandbox;
+  if (!canViewSeedJob(sandbox, userId, isGlobalAdmin)) return rest;
+  return { ...rest, seedJob: jobs?.[0] ?? null };
+}
+
 const RESERVED_SLUGS = new Set([
   'check-availability',
   'access',
@@ -64,10 +112,11 @@ export function createSandboxesRouter(): Router {
           _count: {
             select: { applications: true, launchScenarios: true, personas: true },
           },
+          jobs: latestSeedJob,
         },
         orderBy: { updatedAt: 'desc' },
       });
-      res.json({ sandboxes: allSandboxes });
+      res.json({ sandboxes: allSandboxes.map((sandbox) => withSeedJob(sandbox, userId, true)) });
       return;
     }
 
@@ -81,7 +130,7 @@ export function createSandboxesRouter(): Router {
         },
         orderBy: { updatedAt: 'desc' },
       });
-      res.json({ sandboxes: publicSandboxes });
+      res.json({ sandboxes: publicSandboxes.map((sandbox) => withSeedJob(sandbox, undefined, false)) });
       return;
     }
 
@@ -108,11 +157,12 @@ export function createSandboxesRouter(): Router {
         _count: {
           select: { applications: true, launchScenarios: true, personas: true },
         },
+        jobs: latestSeedJob,
       },
       orderBy: { updatedAt: 'desc' },
     });
 
-    res.json({ sandboxes });
+    res.json({ sandboxes: sandboxes.map((sandbox) => withSeedJob(sandbox, userId, false)) });
   });
 
   // 1b. GET /api/sandboxes/check-availability (Check if sandboxId slug is available)
@@ -138,7 +188,7 @@ export function createSandboxesRouter(): Router {
       return;
     }
 
-    if (RESERVED_SLUGS.has(cleanSlug)) {
+    if (raw.trim().toLowerCase() === '_all' || RESERVED_SLUGS.has(cleanSlug)) {
       res.json({
         available: false,
         slug: cleanSlug,
@@ -188,6 +238,7 @@ export function createSandboxesRouter(): Router {
         launchScenarios: true,
         personas: true,
         cdsEndpoints: true,
+        jobs: latestSeedJob,
       },
     });
 
@@ -204,7 +255,88 @@ export function createSandboxesRouter(): Router {
       })
       .catch(() => {});
 
-    res.json({ sandbox: { ...sandbox, applications: sandbox.applications.map(({ clientSecret: _secret, ...app }) => app) } });
+    const isGlobalAdmin = hasPermission(req.effectivePermissions, 'global_manage');
+    res.json({
+      sandbox: withSeedJob(
+        { ...sandbox, applications: sandbox.applications.map(({ clientSecret: _secret, ...app }) => app) },
+        req.sessionAuth?.userId,
+        isGlobalAdmin,
+      ),
+    });
+  });
+
+  // 2a. GET /api/sandboxes/:sandboxId/seed-job (Latest synthetic seed job for members)
+  router.get('/api/sandboxes/:sandboxId/seed-job', async (req: Request, res: Response): Promise<void> => {
+    if (!req.sessionAuth?.userId) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const sandboxId = routeParam(req.params.sandboxId);
+    const sandbox = await prisma.sandbox.findUnique({
+      where: { sandboxId },
+      include: {
+        collaborators: { select: { userId: true } },
+        jobs: latestSeedJob,
+      },
+    });
+    if (!sandbox || !isFhirReleaseEnabled(sandbox.fhirVersion)) {
+      res.status(404).json({ error: `Sandbox '${sandboxId}' not found.` });
+      return;
+    }
+    const isGlobalAdmin = hasPermission(req.effectivePermissions, 'global_manage');
+    if (!canViewSeedJob(sandbox, req.sessionAuth.userId, isGlobalAdmin)) {
+      res.status(403).json({ error: 'Sandbox access denied.' });
+      return;
+    }
+    res.json({ seedJob: sandbox.jobs[0] ?? null });
+  });
+
+  // 2a. POST /api/sandboxes/:sandboxId/seed (Owner/manager retry or seed an existing sandbox)
+  router.post('/api/sandboxes/:sandboxId/seed', async (req: Request, res: Response): Promise<void> => {
+    if (!req.sessionAuth?.userId) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const sandboxId = routeParam(req.params.sandboxId);
+    const sandbox = await sandboxAccess(
+      req.sessionAuth.userId,
+      sandboxId,
+      true,
+      req.effectivePermissions?.global_manage,
+    );
+    const active = await prisma.job.findFirst({
+      where: {
+        sandboxId: sandbox.id,
+        jobType: 'SANDBOX_DATA_SEED',
+        status: { in: ['queued', 'in_progress'] },
+      },
+      select: { id: true },
+    });
+    if (active) {
+      res.status(409).json({ error: 'A synthetic data seed job is already running for this sandbox.' });
+      return;
+    }
+    const jobService = new JobService(prisma);
+    const job = await jobService.enqueueJob(
+      {
+        name: `Synthetic data seeding for '${sandbox.name}'`,
+        jobType: 'SANDBOX_DATA_SEED',
+        sandboxId: sandbox.id,
+        input: { sandboxId: sandbox.sandboxId },
+      },
+      req.sessionAuth.userId,
+    );
+    res.status(202).json({
+      seedJob: {
+        id: job.id,
+        status: job.status,
+        progress: job.progress,
+        stage: job.stage,
+        error: job.error,
+        createdAt: job.createdAt,
+        completedAt: job.completedAt,
+      },
+    });
   });
 
   // 2b. POST /api/sandboxes/:sandboxId/access (Explicit UI access tracking)
@@ -237,7 +369,7 @@ export function createSandboxesRouter(): Router {
         fhirVersion,
         allowOpenAccess = false,
         visibility = 'PRIVATE',
-        seedData = true,
+        seedData = false,
       } = req.body;
 
       if (!sandboxId || !name) {
@@ -251,7 +383,7 @@ export function createSandboxesRouter(): Router {
         return;
       }
 
-      if (RESERVED_SLUGS.has(cleanSlug)) {
+      if (String(sandboxId).trim().toLowerCase() === '_all' || RESERVED_SLUGS.has(cleanSlug)) {
         res.status(400).json({ error: `'${cleanSlug}' is a reserved system identifier.` });
         return;
       }
@@ -296,42 +428,11 @@ export function createSandboxesRouter(): Router {
         },
       });
 
-      // Create default personas for the new sandbox
-      const defaultPersonas = [
-        {
-          personaUserId: 'practitioner-1',
-          personaName: 'Dr. Jane Smith, MD',
-          fhirResourceType: 'Practitioner',
-          fhirResourceId: 'dr-jane-smith',
-          fhirResourceName: 'Jane Smith, MD',
-        },
-        {
-          personaUserId: 'practitioner-2',
-          personaName: 'Dr. John Miller, MD',
-          fhirResourceType: 'Practitioner',
-          fhirResourceId: 'dr-john-miller',
-          fhirResourceName: 'John Miller, MD',
-        },
-      ];
-
-      for (const p of defaultPersonas) {
-        await prisma.userPersona.create({
-          data: {
-            sandboxId: created.id,
-            personaUserId: p.personaUserId,
-            personaName: p.personaName,
-            fhirResourceType: p.fhirResourceType,
-            fhirResourceId: p.fhirResourceId,
-            fhirResourceName: p.fhirResourceName,
-            createdByUserId: req.sessionAuth!.userId,
-          },
-        });
-      }
-
       // If requested, asynchronously seed 4 diverse Synthea patient bundles
+      let seedJob: SeedJobRow | null = null;
       if (Boolean(seedData)) {
         const jobService = new JobService(prisma);
-        await jobService.enqueueJob(
+        const job = await jobService.enqueueJob(
           {
             name: `Initial Data Seeding for '${created.name}'`,
             jobType: 'SANDBOX_DATA_SEED',
@@ -340,9 +441,18 @@ export function createSandboxesRouter(): Router {
           },
           req.sessionAuth!.userId,
         );
+        seedJob = {
+          id: job.id,
+          status: job.status,
+          progress: job.progress,
+          stage: job.stage,
+          error: job.error,
+          createdAt: job.createdAt,
+          completedAt: job.completedAt,
+        };
       }
 
-      res.status(201).json({ sandbox: created });
+      res.status(201).json({ sandbox: created, seedJob });
     },
   );
 

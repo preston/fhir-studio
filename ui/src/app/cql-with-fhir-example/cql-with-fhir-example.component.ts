@@ -2,7 +2,6 @@
 
 /**
  * Example CQL with FHIR Runner SMART app.
- * Fork-friendly starter for a future in-Studio SMART app builder:
  * - SMART v2 + PKCE launch
  * - Library discovery from global knowledge (DEFAULT via gateway)
  * - Library/$evaluate against the launch Patient (data/content/terminology Endpoints = sandbox)

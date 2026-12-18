@@ -142,19 +142,49 @@ export function createJobsRouter(): Router {
   // 2. USER & CLIENT JOB POLLING ENDPOINT
   // ==========================================
   router.get('/api/jobs/:id', async (req: Request, res: Response): Promise<void> => {
+    const userId = req.sessionAuth?.userId;
+    if (!userId) {
+      res.status(401).json({ error: 'Sign in to view this job.' });
+      return;
+    }
     const id = routeParam(req.params.id);
     const job = await jobService.getJobById(id);
     if (!job) {
       res.status(404).json({ error: 'Job not found.' });
       return;
     }
-    if (job.jobType === 'HOSTED_IMPORT' || job.jobType === 'HOSTED_RECONCILE') {
+    const isAdmin = !!req.effectivePermissions?.global_manage;
+    if (job.jobType === 'HOSTED_IMPORT') {
       const input = job.input as { buildId?: string; applicationId?: string };
       const applicationId = input.applicationId || (input.buildId ? (await getPrisma().hostedBuild.findUnique({ where: { id: input.buildId } }))?.applicationId : null);
       if (!applicationId) throw new HostingError(404, 'Application job not found.');
       await applicationAccess(req, applicationId);
+    } else if (job.jobType.startsWith('HOSTED_')) {
+      if (!isAdmin) throw new HostingError(403, 'Platform administration required.');
+    } else if (!isAdmin && job.createdByUserId !== userId) {
+      const sandboxRowId = job.sandbox?.id || job.sandboxId;
+      if (!sandboxRowId) {
+        res.status(403).json({ error: 'You do not have access to this job.' });
+        return;
+      }
+      const sandbox = await getPrisma().sandbox.findUnique({
+        where: { id: sandboxRowId },
+        include: { collaborators: { select: { userId: true } } },
+      });
+      const allowed = !!sandbox && (
+        sandbox.createdByUserId === userId
+        || sandbox.collaborators.some((collaborator) => collaborator.userId === userId)
+      );
+      if (!allowed) {
+        res.status(403).json({ error: 'You do not have access to this job.' });
+        return;
+      }
     }
-    if (job.jobType.startsWith('HOSTED_') && !['HOSTED_IMPORT', 'HOSTED_RECONCILE'].includes(job.jobType) && !req.effectivePermissions?.global_manage) throw new HostingError(403, 'Platform administration required.');
+    if (!isAdmin && job.createdByUser) {
+      const { email: _email, ...createdByUser } = job.createdByUser;
+      res.json({ job: { ...job, createdByUser } });
+      return;
+    }
     res.json({ job });
   });
 

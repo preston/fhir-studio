@@ -125,10 +125,6 @@ export function createSmartIdpRouter(options: { clientKeys?: ClientKeyResolver }
         },
       });
 
-      const host = req.get('host') || 'localhost:3000';
-      const protocol = req.protocol || 'http';
-      const baseUrl = `${protocol}://${host}`;
-
       res.status(201).json({
         client_id: application.clientId,
         client_secret: application.clientSecret || undefined,
@@ -137,7 +133,6 @@ export function createSmartIdpRouter(options: { clientKeys?: ClientKeyResolver }
         token_endpoint_auth_method: application.tokenEndpointAuthMethod,
         scope: application.scope,
         jwks_uri: application.jwksUri || undefined,
-        registration_client_uri: `${baseUrl}/oauth/register/${application.clientId}`,
         client_id_issued_at: Math.floor(application.createdAt.getTime() / 1000),
       });
     } catch (err: any) {
@@ -163,6 +158,7 @@ export function createSmartIdpRouter(options: { clientKeys?: ClientKeyResolver }
       clientId,
       fhirContext,
       scope = 'launch launch/patient patient/*.rs openid profile fhirUser',
+      needPatientBanner = true,
     } = req.body;
 
     // Bind to the row that was authorized, never a new tenant reusing its slug.
@@ -194,11 +190,12 @@ export function createSmartIdpRouter(options: { clientKeys?: ClientKeyResolver }
       data: {
         sandboxId,
         sandboxRowId: sandbox.id,
-        clientId: clientId || 'default-client',
+        clientId: client.clientId,
         launchId,
         patientFhirId: patientFhirId || null,
         encounterFhirId: encounterFhirId || null,
         userPersonaId: userPersonaId || null,
+        needPatientBanner: Boolean(needPatientBanner),
         fhirUser: persona ? `${studioOrigin}/api/sandboxes/${encodeURIComponent(sandboxId)}/fhir/${sandbox.fhirVersion.toLowerCase()}/${encodeURIComponent(persona.fhirResourceType)}/${encodeURIComponent(persona.fhirResourceId)}` : null,
         fhirVersion: sandbox.fhirVersion,
         fhirContext: fhirContext ? JSON.parse(JSON.stringify(fhirContext)) : null,
@@ -405,7 +402,7 @@ export function createSmartIdpRouter(options: { clientKeys?: ClientKeyResolver }
           data: {
             sandboxId: backendSandbox.sandboxId,
             sandboxRowId: backendSandbox.id,
-            clientId: clientId || 'system-backend-client',
+            clientId: registeredClient.clientId,
             redirectUri: '',
             scope: requestedScope,
             accessToken,
@@ -470,6 +467,7 @@ export function createSmartIdpRouter(options: { clientKeys?: ClientKeyResolver }
           scope: session.scope,
           patient: session.patientFhirId || undefined,
           encounter: session.encounterFhirId || undefined,
+          need_patient_banner: session.needPatientBanner,
         });
         return;
       }
@@ -552,17 +550,22 @@ export function createSmartIdpRouter(options: { clientKeys?: ClientKeyResolver }
         if (consumed.count !== 1) { res.status(400).json({ error: 'invalid_grant' }); return; }
 
         const serverIssuer = studioOrigin;
+        const persona = session.userPersonaId
+          ? await prisma.userPersona.findFirst({
+              where: {
+                id: session.userPersonaId,
+                ...(session.sandboxRowId ? { sandboxId: session.sandboxRowId } : {}),
+              },
+            })
+          : null;
 
-        const idToken = generateIdToken(
-          {
-            iss: serverIssuer,
-            sub: session.userPersonaId || session.id,
-            aud: session.clientId,
-            fhirUser: session.fhirUser || undefined,
-            name: 'SMART Practitioner',
-          },
-          'fhir-studio-jwt-secret-key',
-        );
+        const idToken = generateIdToken({
+          iss: serverIssuer,
+          sub: session.userPersonaId || session.id,
+          aud: session.clientId,
+          fhirUser: session.fhirUser || undefined,
+          ...(persona?.personaName ? { name: persona.personaName } : {}),
+        });
 
         const responsePayload: Record<string, any> = {
           access_token: accessToken,
@@ -570,7 +573,7 @@ export function createSmartIdpRouter(options: { clientKeys?: ClientKeyResolver }
           expires_in: expiresInSec,
           scope: session.scope,
           id_token: session.scope.split(/\s+/).includes('openid') ? idToken : undefined,
-          need_patient_banner: true,
+          need_patient_banner: session.needPatientBanner,
         };
 
         if (refreshToken) {
@@ -632,7 +635,7 @@ export function createSmartIdpRouter(options: { clientKeys?: ClientKeyResolver }
       scope: session.scope,
       client_id: session.clientId,
       token_type: isRefresh ? 'refresh_token' : 'Bearer',
-      sub: session.userPersonaId || 'smart-client',
+      sub: session.userPersonaId || session.id,
       exp: session.tokenExpiresAt ? Math.floor(session.tokenExpiresAt.getTime() / 1000) : undefined,
       patient: session.patientFhirId || undefined,
       encounter: session.encounterFhirId || undefined,
